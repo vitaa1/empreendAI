@@ -17,3 +17,6 @@ build/
 .env
 .env.local
 .env.*.local
+
+# Claude Code (config local)
+.claude/settings.local.json

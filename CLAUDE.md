@@ -1,196 +1,217 @@
 # CLAUDE.md
 
-## Project Overview
+## Visão Geral do Projeto
 
-**empreendAI** — AI agent for Brazilian micro-entrepreneurs (street vendors, autonomous sellers, small business owners).
-Users interact in natural language; the agent understands, reasons, and executes financial tasks through tools.
+**empreendAI** — agente de IA para microempreendedores brasileiros (ambulantes, vendedores autônomos, donos de pequenos negócios).
+O usuário interage em linguagem natural; o agente compreende, raciocina e executa tarefas financeiras através de tools.
 
-**Portfolio goal:** demonstrate AI Engineering at a professional level for a Junior AI Engineer role.
-Every decision must be explainable in a technical interview.
+**Objetivo de portfólio:** demonstrar Engenharia de IA em nível profissional para uma vaga de AI Engineer Júnior.
+Toda decisão de arquitetura deve ser explicável em uma entrevista técnica.
 
-This is **not** a chatbot. It is an AI Agent that executes actions through tools.
+Isto **não é** um chatbot. É um Agente de IA que executa ações através de tools.
+
+Documento de arquitetura completo: `docs/ARCHITECTURE.md`.
 
 ---
 
-## Project Philosophy
+## Filosofia do Projeto
 
-Keep it simple, modular, and explainable. This project must never become an ERP.
+Manter simples, modular e explicável. Este projeto nunca deve virar um ERP.
 
-- Prefer the simpler solution that still follows engineering best practices
-- Avoid unnecessary abstractions
-- Every feature must be easy to demonstrate and explain
-- Production-like quality without over-engineering
+- Preferir a solução mais simples que ainda siga boas práticas de engenharia
+- Evitar abstrações desnecessárias
+- Toda funcionalidade deve ser fácil de demonstrar e explicar
+- Qualidade próxima de produção, sem over-engineering
 
 ---
 
 ## Stack
 
-| Layer          | Technology                              |
-| -------------- | --------------------------------------- |
-| Frontend       | Next.js · TypeScript · Tailwind CSS     |
-| Streaming      | Vercel AI SDK (`useChat`)               |
-| Backend        | Python · FastAPI                        |
-| Agent          | LangGraph                               |
-| Tool Protocol  | MCP (FastMCP)                           |
-| LLM            | OpenAI GPT-4o                           |
-| Database       | PostgreSQL · SQLAlchemy Async · Alembic |
-| Infrastructure | Docker · Docker Compose                 |
+| Camada            | Tecnologia                                            |
+| ----------------- | ----------------------------------------------------- |
+| Frontend          | Next.js · TypeScript · Tailwind CSS                   |
+| Streaming         | Vercel AI SDK (`useChat`)                             |
+| Backend           | Node.js · NestJS · TypeScript                         |
+| Agente            | LangGraph · LangChain                                 |
+| Protocolo de Tool | MCP (servidor Node.js/TypeScript)                     |
+| LLM               | OpenAI GPT-4.1 / Claude (via interface `LLMProvider`) |
+| Banco de Dados    | PostgreSQL + pgvector · Prisma                        |
+| Infraestrutura    | Docker · Docker Compose                               |
 
 ---
 
-## Architecture
+## Arquitetura
 
 ```
 Next.js (useChat)
-    ↓ SSE
-FastAPI
+    ↓ streaming (SSE)
+NestJS (REST API)
     ↓
-LangGraph Agent
-    ├── understand_intent
-    ├── decide_tool
-    ├── execute_tool
-    ├── validate_result
-    └── generate_response
-    ↓ MCP client
-FastMCP Server
-    ├── register_transaction()
-    ├── query_transactions()
-    ├── calculate_metrics()
-    └── generate_report()
-    ↓
-PostgreSQL
+Agente LangGraph (padrão ReAct — MVP com 2 nós)
+    ├── node: agent  → entende intenção, decide a tool, gera resposta
+    └── node: tools  → executa a tool escolhida (loop até concluir)
+    (Fase 4: router → agentes Financeiro / Comercial / Analista)
+    ↓ tools (LangChain) + cliente MCP
+Services (regras de negócio) ──┬── Servidor MCP
+    ↓                          │      ├── consultar_postgres
+Prisma                         │      ├── calculadora_financeira
+    ↓                          │      └── consulta_cep / consulta_cnpj
+PostgreSQL + pgvector ─────────┘
 ```
 
-**Rule:** Business logic lives exclusively in MCP tools — never in prompts, never in agent nodes.
+**Regra:** a lógica de negócio vive exclusivamente nos **Services** — nunca em prompts, nunca em nodes do agente. As Tools (LangChain) e as tools do MCP são finas: validam entrada, chamam o Service correspondente e retornam saída estruturada.
 
 ---
 
-## AI Engineering Principles
+## Princípios de Engenharia de IA
 
-LLM responsibilities: understand intent · select tool · generate response.
+Responsabilidades do LLM: entender a intenção · selecionar a tool · gerar a resposta.
 
-LLM must **never** calculate metrics, persist data, query the DB, or invent business rules.
-Business logic belongs exclusively to MCP tools.
+O LLM **nunca** deve calcular métricas, persistir dados, consultar o banco diretamente ou inventar regras de negócio.
+A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/MCP.
 
-## Architecture & Code Principles
+## Princípios de Arquitetura e Código
 
-- Clean Architecture · SOLID · Repository Pattern · Dependency Injection · Separation of Concerns
-- Avoid God Classes, giant files, and magic strings · prefer Enums over raw strings
-- Keep functions small, responsibilities isolated, composition over inheritance
+- Clean Architecture · SOLID · Repository Pattern · Injeção de Dependência (nativa do NestJS) · Separation of Concerns
+- Evitar God Classes, arquivos gigantes e strings mágicas · preferir Enums a strings soltas
+- Funções pequenas, responsabilidades isoladas, composição em vez de herança
 
 ---
 
-## Project Structure
+## Estrutura do Projeto
 
 ```
 /
 ├── backend/
-│   ├── app/
-│   │   ├── api/        # FastAPI routers
-│   │   ├── agent/      # LangGraph graph, nodes, state
-│   │   ├── mcp/        # FastMCP server and tools
-│   │   ├── db/         # models, repositories, migrations
-│   │   └── core/       # settings, logging, dependencies
-│   └── tests/
-│       ├── unit/       # no DB, no network — mock everything
-│       └── integration/# dedicated test DB via Docker
+│   ├── src/
+│   │   ├── auth/          # JWT, guards
+│   │   ├── finance/        # receitas, despesas, indicadores
+│   │   ├── products/       # produtos, estoque
+│   │   ├── customers/      # clientes
+│   │   ├── sales/          # vendas
+│   │   ├── agent/          # grafo LangGraph, nodes, estado
+│   │   │   └── tools/       # tools LangChain (chamam os Services)
+│   │   ├── rag/             # ingestão e tool de busca (pgvector)
+│   │   └── prompts/         # system_prompt.md, router_prompt.md, etc.
+│   ├── prisma/
+│   │   └── schema.prisma
+│   └── test/
+│       ├── unit/            # sem banco, sem rede — mocka tudo
+│       └── integration/     # banco de teste dedicado via Docker
 ├── frontend/
 │   └── src/
-│       ├── app/        # Next.js App Router pages
-│       └── components/ # Chat UI components
-├── infra/
+│       ├── app/              # páginas do Next.js App Router
+│       └── components/       # componentes do Chat e das demais páginas
+├── mcp-server/
+│   └── src/tools/             # tools MCP standalone
+├── docker/
 │   └── docker-compose.yml
+├── docs/
+│   └── ARCHITECTURE.md
 ├── .env.example
 └── CLAUDE.md
 ```
 
 ---
 
-## Before Writing Any Code
+## Antes de Escrever Qualquer Código
 
-1. Explain the solution and why it was chosen
-2. List files that will be created or modified
-3. Break the work into small, reviewable steps
-4. Only then generate code — never hundreds of lines without planning
-
----
-
-## Runtime Rules
-
-**API:** REST conventions · Pydantic schemas · proper HTTP status codes · never expose ORM models · standardized error responses · validate all input.
-
-**Logging:** structured logging only — never `print()`. Log: agent execution, tool selected, tool result, LLM latency, errors.
-
-**Errors:** always log exceptions · return meaningful messages · hide internal stack traces · use custom exception classes.
-
-**Security:** validate all user input (amounts, dates, categories, types) · never hardcode secrets · always use environment variables.
-
-**Performance:** async everywhere · avoid unnecessary DB queries · reuse clients · never block the event loop.
+1. Explicar a solução e por que foi escolhida
+2. Listar os arquivos que serão criados ou modificados
+3. Dividir o trabalho em passos pequenos e revisáveis
+4. Só então gerar código — nunca centenas de linhas sem planejamento
 
 ---
 
-## Git Workflow
+## Regras de Runtime
 
-Never commit directly to `main`.
+**API:** convenções REST · DTOs validados (`class-validator`/Zod) · códigos HTTP corretos · nunca expor os models do Prisma diretamente · respostas de erro padronizadas · validar toda entrada.
+
+**Logs:** apenas logging estruturado — nunca `console.log()` solto em produção. Registrar: execução do agente, tool selecionada, resultado da tool, latência do LLM, erros.
+
+**Erros:** sempre logar exceções · retornar mensagens úteis · esconder stack traces internos do cliente · usar classes de exceção customizadas (filtro de exceção global do NestJS).
+
+**Segurança:** validar toda entrada do usuário (valores, datas, categorias, tipos) · nunca hardcodar segredos · sempre usar variáveis de ambiente · toda query filtrada por `businessId` (isolamento multi-tenant).
+
+**Performance:** async em toda parte relevante · evitar queries desnecessárias ao banco · reutilizar clientes (LLM, Prisma) · nunca bloquear o event loop.
+
+---
+
+## Fluxo de Git
+
+Nunca commitar direto na `main`.
 
 ```bash
-git checkout -b feat/feature-name
-git checkout -b fix/bug-name
-git checkout -b refactor/module-name
-git checkout -b chore/task-name
+git checkout -b feat/nome-da-feature
+git checkout -b fix/nome-do-bug
+git checkout -b refactor/nome-do-modulo
+git checkout -b chore/nome-da-tarefa
 ```
 
-Commits must be small, atomic, and conventional:
+Commits pequenos, atômicos e no padrão Conventional Commits (prefixo em inglês, descrição em português):
 
 ```
-feat: implement register_transaction MCP tool
-fix: handle negative amounts in calculate_metrics
+feat: implementa tool registrarVenda no agente
+fix: corrige valores negativos em calcularIndicadores
 ```
 
 ---
 
-## Testing — TDD
+## Testes — TDD
 
-**Red → Green → Refactor.** Write the test before the implementation.
+**Red → Green → Refactor.** Escrever o teste antes da implementação.
 
 ```bash
-cd backend && pytest -v
+cd backend && npm run test        # unitários (Jest)
+cd backend && npm run test:e2e    # integração/e2e
 ```
 
-- **Unit:** no DB, no network — mock repositories
-- **Integration:** real PostgreSQL container, isolated test DB
+- **Unitários:** sem banco, sem rede — mockar repositórios/services (`*.spec.ts`, ao lado do código)
+- **Integração:** container PostgreSQL real, banco de teste isolado (`test/integration`)
 
-Every MCP tool must have unit tests. Every repository must have integration tests.
+Toda tool (LangChain e MCP) deve ter teste unitário. Todo repositório/service deve ter teste de integração.
 
 ---
 
-## Non-Negotiable Decisions
+## Decisões Não Negociáveis
 
-These must never change:
+Estas decisões não devem mudar:
 
-- Backend: **FastAPI** · Python · SQLAlchemy Async · Alembic
-- Agent: **LangGraph** · tool protocol via **FastMCP**
+- Backend: **NestJS** · TypeScript · Prisma
+- Agente: **LangGraph** + **LangChain** · protocolo de tool via **MCP** (servidor Node.js)
 - Frontend: **Next.js** · Vercel AI SDK
-- Database: **PostgreSQL** · Docker required
-- Code: **English only** · Conventional Commits
-- Business logic: **MCP tools only** — never in prompts
+- Banco de dados: **PostgreSQL + pgvector** · Docker obrigatório
+- Código: identificadores (variáveis, funções, tabelas) em **inglês**, por convenção técnica; documentação, comentários, commits e prompts em **português-BR**
+- Lógica de negócio: **apenas nos Services** — nunca em prompts, nunca em nodes do agente
 
 ---
 
-## Environment Variables
+## Variáveis de Ambiente
 
 ```
 OPENAI_API_KEY=
-DATABASE_URL=postgresql+asyncpg://user:password@db:5432/agentdb
+# ou ANTHROPIC_API_KEY=, conforme o provedor de LLM escolhido
+DATABASE_URL=postgresql://user:password@db:5432/agentdb
 POSTGRES_USER=
 POSTGRES_PASSWORD=
 POSTGRES_DB=agentdb
-MCP_SERVER_URL=http://mcp:8001
-BACKEND_URL=http://localhost:8000
+MCP_SERVER_URL=http://mcp-server:8001
+BACKEND_URL=http://localhost:3333
+FRONTEND_URL=http://localhost:3000
+JWT_SECRET=
+JWT_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=7d
 ```
 
 ---
 
-## Development Milestones
+## Marcos de Desenvolvimento
 
-M0 · Setup & Docker — M1 · PostgreSQL + Alembic — M2 · MCP Server — M3 · LangGraph Agent — M4 · FastAPI — M5 · Next.js — M6 · Tests & Docs
+Alinhados às fases descritas em `docs/ARCHITECTURE.md`:
+
+**Fase 0** · Fundação — Docker Compose, schema Prisma núcleo, migrations, seed, auth JWT
+**Fase 1** · CRUD + Dashboard — services e REST de produtos/clientes/vendas/financeiro
+**Fase 2** · Agente MVP — grafo LangGraph, tools sobre os Services, chat com streaming
+**Fase 3** · RAG + MCP — pgvector, ingestão, servidor MCP, sugestões proativas
+**Fase 4** · Multiagente — router + agentes Financeiro/Comercial/Analista, diferenciais avançados
+**Fase 5** · Robustez — testes, observabilidade, rate limit, README profissional
