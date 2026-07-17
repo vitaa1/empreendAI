@@ -1,0 +1,11 @@
+{
+  "name": "empreendai",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "devDependencies": {
+    "prettier": "^3.9.5"
+  }
+}
