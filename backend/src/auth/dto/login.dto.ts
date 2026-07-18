@@ -3,7 +3,9 @@ import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
 
 export class LoginDto {
   @IsEmail()
-  @Transform(({ value }) => (value as string).toLowerCase())
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.toLowerCase() : value,
+  )
   email: string;
 
   @IsString()

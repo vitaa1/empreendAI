@@ -41,7 +41,12 @@ services:
       context: ./frontend
     restart: unless-stopped
     environment:
-      # URL interna ao container — o browser do cliente ainda usa localhost:3333 via port mapping
+      # NEXT_PUBLIC_BACKEND_URL resolve para o backend dentro da rede Docker (server-side/SSR).
+      # Atenção: variáveis NEXT_PUBLIC_* também são embutidas no bundle do cliente em build time —
+      # chamadas client-side (browser) usando esta URL vão falhar fora da rede Docker.
+      # Nenhum código do frontend consome esta variável ainda (placeholder da Fase 0);
+      # ao implementar chamadas client-side na Fase 1/2, separar em duas variáveis
+      # (uma interna para SSR, outra pública para o navegador) ou usar um proxy/rewrite.
       NEXT_PUBLIC_BACKEND_URL: http://backend:3333
     ports:
       - '3000:3000'
