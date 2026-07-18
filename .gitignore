@@ -12,8 +12,12 @@ node_modules/
 .next/
 dist/
 build/
+*.tsbuildinfo
 
 # Secrets
 .env
 .env.local
 .env.*.local
+
+# Claude Code (config local)
+.claude/settings.local.json
