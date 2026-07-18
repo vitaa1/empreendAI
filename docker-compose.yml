@@ -41,7 +41,8 @@ services:
       context: ./frontend
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_BACKEND_URL: http://localhost:3333
+      # URL interna ao container — o browser do cliente ainda usa localhost:3333 via port mapping
+      NEXT_PUBLIC_BACKEND_URL: http://backend:3333
     ports:
       - '3000:3000'
     volumes:

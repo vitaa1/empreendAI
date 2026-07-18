@@ -1,6 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -40,6 +44,7 @@ describe('AuthService', () => {
         id: 'user-1',
         email: 'demo@empreendai.com',
         name: 'Demo',
+        password: 'hashed-value',
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
 
@@ -56,6 +61,7 @@ describe('AuthService', () => {
         name: 'Demo',
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
+      expect(result.password).toBeUndefined();
 
       const createArgs = prisma.user.create.mock.calls[0][0] as {
         data: { password: string };
@@ -123,6 +129,50 @@ describe('AuthService', () => {
           password: 'senha-errada',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('getSafeUserById', () => {
+    it('lança UnauthorizedException quando o usuário não existe', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        authService.getSafeUserById('id-inexistente'),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('lança InternalServerErrorException quando o usuário não tem negócio', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        name: 'Demo',
+        password: 'hashed-value',
+        business: null,
+      });
+
+      await expect(authService.getSafeUserById('user-1')).rejects.toThrow(
+        InternalServerErrorException,
+      );
+    });
+
+    it('retorna SafeUser quando o usuário e negócio existem', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        name: 'Demo',
+        password: 'hashed-value',
+        business: { id: 'biz-1', name: 'Loja da Demo' },
+      });
+
+      const result = await authService.getSafeUserById('user-1');
+
+      expect(result).toEqual({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        name: 'Demo',
+        business: { id: 'biz-1', name: 'Loja da Demo' },
+      });
+      expect(result.password).toBeUndefined();
     });
   });
 });

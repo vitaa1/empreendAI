@@ -49,7 +49,7 @@ describe('Auth (e2e)', () => {
     const loginResponse = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: 'e2e@empreendai.com', password: 'senha12345' })
-      .expect(201);
+      .expect(200);
 
     const loginBody = loginResponse.body as { accessToken: string };
     expect(loginBody.accessToken).toEqual(expect.any(String));

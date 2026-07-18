@@ -24,7 +24,7 @@ async function main() {
     },
   });
 
-  console.log(`Usuário demo criado: ${email} / demo123456`);
+  console.log(`Usuário demo criado: ${email}`);
 }
 
 main()

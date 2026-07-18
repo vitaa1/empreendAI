@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -92,12 +93,14 @@ export class AuthService {
     return this.toSafeUser(user);
   }
 
+  // refreshToken: reservado para Fase 1 — endpoint /auth/refresh não implementado
   private buildTokens(userId: string, email: string): AuthTokens {
     const payload = { sub: userId, email };
     return {
       accessToken: this.jwtService.sign(payload, {
         expiresIn: process.env.JWT_EXPIRES_IN ?? '15m',
       }),
+      // refreshToken: reservado para Fase 1 — endpoint /auth/refresh não implementado
       refreshToken: this.jwtService.sign(payload, {
         expiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
       }),
@@ -106,7 +109,7 @@ export class AuthService {
 
   private toSafeUser(user: UserWithBusiness): SafeUser {
     if (!user.business) {
-      throw new UnauthorizedException('Usuário sem negócio associado');
+      throw new InternalServerErrorException('Usuário sem negócio associado');
     }
     return {
       id: user.id,
