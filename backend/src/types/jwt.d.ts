@@ -1,5 +1,3 @@
-import type { JwtSignOptions } from '@nestjs/jwt';
-
 // `process.env.JWT_EXPIRES_IN`/`JWT_REFRESH_EXPIRES_IN` chegam como `string`
 // simples (ex.: "15m"), mas `JwtSignOptions.expiresIn` (herdado de
 // jsonwebtoken) é tipado como o `StringValue` (template literal) da lib

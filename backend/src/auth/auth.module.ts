@@ -14,7 +14,9 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       // diretamente (não `JwtSignOptions`), então o augmentation em
       // `src/types/jwt.d.ts` não alcança este campo — mesma causa raiz
       // (StringValue vs. string), workaround pontual aqui.
-      signOptions: { expiresIn: (process.env.JWT_EXPIRES_IN ?? '15m') as any },
+      signOptions: {
+        expiresIn: process.env.JWT_EXPIRES_IN ?? '15m',
+      },
     }),
   ],
   controllers: [AuthController],

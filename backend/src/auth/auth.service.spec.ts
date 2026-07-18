@@ -22,7 +22,10 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         { provide: PrismaService, useValue: prisma },
-        { provide: JwtService, useValue: new JwtService({ secret: 'test-secret' }) },
+        {
+          provide: JwtService,
+          useValue: new JwtService({ secret: 'test-secret' }),
+        },
       ],
     }).compile();
 
@@ -53,7 +56,10 @@ describe('AuthService', () => {
         name: 'Demo',
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
-      const createArgs = prisma.user.create.mock.calls[0][0];
+
+      const createArgs = prisma.user.create.mock.calls[0][0] as {
+        data: { password: string };
+      };
       expect(createArgs.data.password).not.toBe('senha12345');
     });
 
@@ -87,7 +93,11 @@ describe('AuthService', () => {
 
       expect(tokens.accessToken).toEqual(expect.any(String));
       expect(tokens.refreshToken).toEqual(expect.any(String));
-      const decoded = jwtService.decode(tokens.accessToken) as { sub: string; email: string };
+
+      const decoded = jwtService.decode(tokens.accessToken) as {
+        sub: string;
+        email: string;
+      };
       expect(decoded.sub).toBe('user-1');
     });
 
@@ -108,7 +118,10 @@ describe('AuthService', () => {
       });
 
       await expect(
-        authService.login({ email: 'demo@empreendai.com', password: 'senha-errada' }),
+        authService.login({
+          email: 'demo@empreendai.com',
+          password: 'senha-errada',
+        }),
       ).rejects.toThrow(UnauthorizedException);
     });
   });

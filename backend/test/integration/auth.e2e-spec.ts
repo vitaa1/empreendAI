@@ -14,7 +14,9 @@ describe('Auth (e2e)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, transform: true }),
+    );
     await app.init();
 
     prisma = app.get(PrismaService);
@@ -37,23 +39,32 @@ describe('Auth (e2e)', () => {
       })
       .expect(201);
 
-    expect(registerResponse.body.email).toBe('e2e@empreendai.com');
-    expect(registerResponse.body.password).toBeUndefined();
+    const registerBody = registerResponse.body as {
+      email: string;
+      password?: string;
+    };
+    expect(registerBody.email).toBe('e2e@empreendai.com');
+    expect(registerBody.password).toBeUndefined();
 
     const loginResponse = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: 'e2e@empreendai.com', password: 'senha12345' })
       .expect(201);
 
-    expect(loginResponse.body.accessToken).toEqual(expect.any(String));
+    const loginBody = loginResponse.body as { accessToken: string };
+    expect(loginBody.accessToken).toEqual(expect.any(String));
 
     const meResponse = await request(app.getHttpServer())
       .get('/auth/me')
-      .set('Authorization', `Bearer ${loginResponse.body.accessToken}`)
+      .set('Authorization', `Bearer ${loginBody.accessToken}`)
       .expect(200);
 
-    expect(meResponse.body.email).toBe('e2e@empreendai.com');
-    expect(meResponse.body.business.name).toBe('Negócio E2E');
+    const meBody = meResponse.body as {
+      email: string;
+      business: { name: string };
+    };
+    expect(meBody.email).toBe('e2e@empreendai.com');
+    expect(meBody.business.name).toBe('Negócio E2E');
   });
 
   it('rejeita /auth/me sem token', async () => {
