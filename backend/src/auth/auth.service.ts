@@ -69,6 +69,7 @@ export class AuthService {
   async login(dto: LoginDto): Promise<AuthTokens> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
+      include: { business: true },
     });
     if (!user) {
       throw new UnauthorizedException('Credenciais inválidas');
@@ -79,7 +80,11 @@ export class AuthService {
       throw new UnauthorizedException('Credenciais inválidas');
     }
 
-    return this.buildTokens(user.id, user.email);
+    if (!user.business) {
+      throw new InternalServerErrorException('Usuário sem negócio associado');
+    }
+
+    return this.buildTokens(user.id, user.email, user.business.id);
   }
 
   async getSafeUserById(userId: string): Promise<SafeUser> {
@@ -93,9 +98,12 @@ export class AuthService {
     return this.toSafeUser(user);
   }
 
-  // refreshToken: reservado para Fase 1 — endpoint /auth/refresh não implementado
-  private buildTokens(userId: string, email: string): AuthTokens {
-    const payload = { sub: userId, email };
+  private buildTokens(
+    userId: string,
+    email: string,
+    businessId: string,
+  ): AuthTokens {
+    const payload = { sub: userId, email, businessId };
     return {
       accessToken: this.jwtService.sign(payload, {
         expiresIn: process.env.JWT_EXPIRES_IN ?? '15m',

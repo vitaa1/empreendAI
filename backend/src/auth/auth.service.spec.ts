@@ -84,12 +84,13 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    it('retorna tokens quando as credenciais são válidas', async () => {
+    it('retorna tokens com businessId no payload quando as credenciais são válidas', async () => {
       const hashedPassword = await bcrypt.hash('senha12345', 10);
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'demo@empreendai.com',
         password: hashedPassword,
+        business: { id: 'biz-1', name: 'Loja da Demo' },
       });
 
       const tokens = await authService.login({
@@ -103,8 +104,10 @@ describe('AuthService', () => {
       const decoded = jwtService.decode(tokens.accessToken) as {
         sub: string;
         email: string;
+        businessId: string;
       };
       expect(decoded.sub).toBe('user-1');
+      expect(decoded.businessId).toBe('biz-1');
     });
 
     it('lança UnauthorizedException quando o usuário não existe', async () => {
@@ -121,6 +124,7 @@ describe('AuthService', () => {
         id: 'user-1',
         email: 'demo@empreendai.com',
         password: hashedPassword,
+        business: { id: 'biz-1', name: 'Loja da Demo' },
       });
 
       await expect(
@@ -129,6 +133,23 @@ describe('AuthService', () => {
           password: 'senha-errada',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('lança InternalServerErrorException quando o usuário não tem negócio', async () => {
+      const hashedPassword = await bcrypt.hash('senha12345', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        password: hashedPassword,
+        business: null,
+      });
+
+      await expect(
+        authService.login({
+          email: 'demo@empreendai.com',
+          password: 'senha12345',
+        }),
+      ).rejects.toThrow(InternalServerErrorException);
     });
   });
 
