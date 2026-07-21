@@ -410,7 +410,7 @@ git clone ... && cd empreendai
 cp .env.example .env          # LLM_API_KEY, DATABASE_URL, JWT_SECRET
 docker compose up -d          # postgres, backend, frontend, mcp-server
 cd backend && npx prisma migrate dev && npm run seed
-# frontend em http://localhost:3000  ·  API em http://localhost:3333
+# frontend em http://localhost:3000  ·  API em http://localhost:3333/api/v1
 ```
 
 ---

@@ -12,6 +12,8 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
   });
+  // Raiz ("/") fica de fora do prefixo — serve de health check simples para infra (load balancer, Docker healthcheck).
+  app.setGlobalPrefix('api/v1', { exclude: ['/'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   await app.listen(process.env.PORT ?? 3333);
 }
