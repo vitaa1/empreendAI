@@ -120,7 +120,7 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 3. Dividir o trabalho em passos pequenos e revisáveis
 4. Só então gerar código — nunca centenas de linhas sem planejamento
 
-Isso vale a cada implementação, não só uma vez no início da feature: antes de cada módulo, service, decorator etc., dizer **como** vai ser feito e **por quê** (a decisão de design por trás), mesmo que em poucas frases.
+Isso vale a cada implementação, não só uma vez no início da feature: antes de cada módulo, service, decorator etc., dizer **como** vai ser feito e **por quê** (a decisão de design por trás), mesmo que em poucas frases. Essa explicação inclui o impacto esperado em desempenho (queries N+1, índices necessários, número de idas ao banco, bloqueio do event loop) — não só justificar depois se algo for lento. Quando o desempenho for uma preocupação real, mitigar com boas práticas de arquitetura e system design já no desenho da solução (índices, paginação, transação só quando necessário, evitar query dentro de loop, cache quando fizer sentido) — não como retrabalho depois de identificado um gargalo.
 
 ---
 
