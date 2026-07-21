@@ -83,8 +83,11 @@ export class ExpensesService {
     const expense = await this.prisma.expense.update({
       where: { id },
       data: {
-        ...dto,
-        ...(dto.dueDate ? { dueDate: new Date(dto.dueDate) } : {}),
+        description: dto.description,
+        amount: dto.amount,
+        category: dto.category,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        paid: dto.paid,
       },
     });
     return this.toDto(expense);

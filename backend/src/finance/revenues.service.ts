@@ -72,7 +72,10 @@ export class RevenuesService {
     await this.assertOwnership(businessId, id);
     const revenue = await this.prisma.revenue.update({
       where: { id },
-      data: { ...dto },
+      data: {
+        description: dto.description,
+        amount: dto.amount,
+      },
     });
     return this.toDto(revenue);
   }

@@ -93,6 +93,7 @@ model Expense {
   createdAt   DateTime  @default(now())
 
   @@index([businessId])
+  @@index([businessId, createdAt])
 }
 
 model Revenue {
@@ -104,4 +105,5 @@ model Revenue {
   createdAt   DateTime @default(now())
 
   @@index([businessId])
+  @@index([businessId, createdAt])
 }
