@@ -103,6 +103,22 @@ describe('Finance (e2e)', () => {
       .expect(200);
     expect((listResponse.body as { total: number }).total).toBe(1);
 
+    await request(app.getHttpServer())
+      .get(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ paid: true })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
     const updateResponse = await request(app.getHttpServer())
       .patch(`/api/v1/finance/expenses/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -148,7 +164,9 @@ describe('Finance (e2e)', () => {
   });
 
   it('calcula os indicadores do mês somando vendas e receitas, e subtraindo despesas', async () => {
-    const month = '2026-07';
+    // Os registros criados abaixo têm createdAt = now(), então o mês consultado
+    // precisa ser o mês corrente (calculado em UTC, igual ao IndicatorsService).
+    const month = new Date().toISOString().slice(0, 7);
 
     const product = await request(app.getHttpServer())
       .post('/api/v1/products')
