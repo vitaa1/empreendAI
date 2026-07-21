@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
+  IsArray,
   IsEnum,
   IsOptional,
   IsUUID,
@@ -17,6 +18,7 @@ export class CreateSaleDto {
   @IsEnum(PaymentType)
   paymentType: PaymentType;
 
+  @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateSaleItemDto)

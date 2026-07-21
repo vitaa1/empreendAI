@@ -30,6 +30,8 @@ type SaleWithItems = Prisma.SaleGetPayload<{
   include: { items: { include: { product: true } } };
 }>;
 
+// Só create/findAll/findOne: editar uma venda já registrada exigiria estornar
+// e reaplicar a baixa de estoque, uma feature própria fora do escopo desta fase.
 @Injectable()
 export class SalesService {
   constructor(private readonly prisma: PrismaService) {}
