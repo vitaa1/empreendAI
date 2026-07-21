@@ -1,8 +1,8 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { AppModule } from '../../src/app.module';
-import { PrismaService } from '../../src/prisma/prisma.service';
+import { AppModule } from '../../../src/app.module';
+import { PrismaService } from '../../../src/prisma/prisma.service';
 
 describe('Auth (e2e)', () => {
   let app: INestApplication;
@@ -15,8 +15,13 @@ describe('Auth (e2e)', () => {
 
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
     );
+    app.setGlobalPrefix('api/v1', { exclude: ['/'] });
     await app.init();
 
     prisma = app.get(PrismaService);
@@ -28,9 +33,9 @@ describe('Auth (e2e)', () => {
     await app.close();
   });
 
-  it('registra, faz login e consulta /auth/me com o token', async () => {
+  it('registra, faz login e consulta /api/v1/auth/me com o token', async () => {
     const registerResponse = await request(app.getHttpServer())
-      .post('/auth/register')
+      .post('/api/v1/auth/register')
       .send({
         email: 'e2e@empreendai.com',
         password: 'senha12345',
@@ -47,7 +52,7 @@ describe('Auth (e2e)', () => {
     expect(registerBody.password).toBeUndefined();
 
     const loginResponse = await request(app.getHttpServer())
-      .post('/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: 'e2e@empreendai.com', password: 'senha12345' })
       .expect(200);
 
@@ -55,7 +60,7 @@ describe('Auth (e2e)', () => {
     expect(loginBody.accessToken).toEqual(expect.any(String));
 
     const meResponse = await request(app.getHttpServer())
-      .get('/auth/me')
+      .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${loginBody.accessToken}`)
       .expect(200);
 
@@ -67,7 +72,7 @@ describe('Auth (e2e)', () => {
     expect(meBody.business.name).toBe('Negócio E2E');
   });
 
-  it('rejeita /auth/me sem token', async () => {
-    await request(app.getHttpServer()).get('/auth/me').expect(401);
+  it('rejeita /api/v1/auth/me sem token', async () => {
+    await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401);
   });
 });

@@ -17,9 +17,93 @@ model User {
 }
 
 model Business {
-  id      String @id @default(uuid())
-  name    String
-  cnpj    String?
-  owner   User   @relation(fields: [ownerId], references: [id])
-  ownerId String @unique
+  id        String     @id @default(uuid())
+  name      String
+  cnpj      String?
+  owner     User       @relation(fields: [ownerId], references: [id])
+  ownerId   String     @unique
+  products  Product[]
+  customers Customer[]
+  sales     Sale[]
+  expenses  Expense[]
+  revenues  Revenue[]
+}
+
+model Product {
+  id         String     @id @default(uuid())
+  businessId String
+  business   Business   @relation(fields: [businessId], references: [id])
+  name       String
+  category   String?
+  price      Decimal    @db.Decimal(10, 2)
+  stock      Int        @default(0)
+  supplier   String?
+  code       String?
+  saleItems  SaleItem[]
+
+  @@index([businessId])
+}
+
+model Customer {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  name       String
+  contact    String?
+  notes      String?
+  sales      Sale[]
+
+  @@index([businessId])
+}
+
+model Sale {
+  id          String     @id @default(uuid())
+  businessId  String
+  business    Business   @relation(fields: [businessId], references: [id])
+  customerId  String?
+  customer    Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items       SaleItem[]
+  total       Decimal    @db.Decimal(10, 2)
+  paymentType String
+  createdAt   DateTime   @default(now())
+
+  @@index([businessId])
+  @@index([businessId, createdAt])
+}
+
+model SaleItem {
+  id        String  @id @default(uuid())
+  saleId    String
+  sale      Sale    @relation(fields: [saleId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitPrice Decimal @db.Decimal(10, 2)
+}
+
+model Expense {
+  id          String    @id @default(uuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id])
+  description String
+  amount      Decimal   @db.Decimal(10, 2)
+  category    String?
+  dueDate     DateTime?
+  paid        Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([businessId])
+  @@index([businessId, createdAt])
+}
+
+model Revenue {
+  id          String   @id @default(uuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id])
+  description String
+  amount      Decimal  @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+
+  @@index([businessId])
+  @@index([businessId, createdAt])
 }

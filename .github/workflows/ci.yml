@@ -65,6 +65,10 @@ jobs:
         run: npx prisma migrate deploy
         working-directory: backend
 
+      - name: Check for pending migrations or schema drift
+        run: npx prisma migrate status
+        working-directory: backend
+
       - name: Unit tests
         run: npm run test --workspace backend
 
