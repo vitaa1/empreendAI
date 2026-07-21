@@ -30,7 +30,10 @@ export class ProductsController {
   }
 
   @Get()
-  findAll(@CurrentUser() user: JwtPayload, @Query() query: ListProductsQueryDto) {
+  findAll(
+    @CurrentUser() user: JwtPayload,
+    @Query() query: ListProductsQueryDto,
+  ) {
     return this.productsService.findAll(user.businessId, query);
   }
 

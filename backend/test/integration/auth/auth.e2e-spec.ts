@@ -15,7 +15,11 @@ describe('Auth (e2e)', () => {
 
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
     );
     app.setGlobalPrefix('api/v1', { exclude: ['/'] });
     await app.init();

@@ -14,7 +14,13 @@ async function bootstrap() {
   });
   // Raiz ("/") fica de fora do prefixo — serve de health check simples para infra (load balancer, Docker healthcheck).
   app.setGlobalPrefix('api/v1', { exclude: ['/'] });
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   await app.listen(process.env.PORT ?? 3333);
 }
 void bootstrap();

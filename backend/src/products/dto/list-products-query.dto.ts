@@ -1,5 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class ListProductsQueryDto {
   @IsOptional()
@@ -17,9 +24,11 @@ export class ListProductsQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   search?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   category?: string;
 }

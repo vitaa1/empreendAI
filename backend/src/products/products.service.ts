@@ -26,10 +26,7 @@ const PRISMA_FOREIGN_KEY_VIOLATION = 'P2003';
 export class ProductsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(
-    businessId: string,
-    dto: CreateProductDto,
-  ): Promise<ProductDto> {
+  async create(businessId: string, dto: CreateProductDto): Promise<ProductDto> {
     const product = await this.prisma.product.create({
       data: {
         businessId,

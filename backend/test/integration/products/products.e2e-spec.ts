@@ -37,7 +37,11 @@ describe('Products (e2e)', () => {
 
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
     );
     app.setGlobalPrefix('api/v1', { exclude: ['/'] });
     await app.init();
@@ -69,7 +73,12 @@ describe('Products (e2e)', () => {
     const createResponse = await request(app.getHttpServer())
       .post('/api/v1/products')
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ name: 'Bolo de cenoura', category: 'Doces', price: 15.5, stock: 10 })
+      .send({
+        name: 'Bolo de cenoura',
+        category: 'Doces',
+        price: 15.5,
+        stock: 10,
+      })
       .expect(201);
 
     const created = createResponse.body as { id: string; price: number };

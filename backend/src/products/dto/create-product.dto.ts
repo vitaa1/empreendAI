@@ -1,12 +1,22 @@
-import { IsInt, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import {
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateProductDto {
   @IsString()
   @MinLength(1)
+  @MaxLength(255)
   name: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   category?: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -20,9 +30,11 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   supplier?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   code?: string;
 }
