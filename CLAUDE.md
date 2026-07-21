@@ -34,7 +34,7 @@ Manter simples, modular e explicável. Este projeto nunca deve virar um ERP.
 | Backend           | Node.js · NestJS · TypeScript                         |
 | Agente            | LangGraph · LangChain                                 |
 | Protocolo de Tool | MCP (servidor Node.js/TypeScript)                     |
-| LLM               | OpenAI GPT-4.1 / Claude (via interface `LLMProvider`) |
+| LLM               | Google Gemini (via interface `LLMProvider`)           |
 | Banco de Dados    | PostgreSQL + pgvector · Prisma                        |
 | Infraestrutura    | Docker · Docker Compose                               |
 
@@ -96,16 +96,15 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 │   ├── prisma/
 │   │   └── schema.prisma
 │   └── test/
-│       ├── unit/            # sem banco, sem rede — mocka tudo
-│       └── integration/     # banco de teste dedicado via Docker
+│       └── integration/     # banco de teste dedicado via Docker; uma pasta por módulo (auth/, products/, ...)
+│                              # (unitários ficam ao lado do código, *.spec.ts)
 ├── frontend/
 │   └── src/
 │       ├── app/              # páginas do Next.js App Router
 │       └── components/       # componentes do Chat e das demais páginas
 ├── mcp-server/
 │   └── src/tools/             # tools MCP standalone
-├── docker/
-│   └── docker-compose.yml
+├── docker-compose.yml
 ├── docs/
 │   └── ARCHITECTURE.md
 ├── .env.example
@@ -125,7 +124,7 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 
 ## Regras de Runtime
 
-**API:** convenções REST · DTOs validados (`class-validator`/Zod) · códigos HTTP corretos · nunca expor os models do Prisma diretamente · respostas de erro padronizadas · validar toda entrada.
+**API:** convenções REST · prefixo global `/api/v1` (exceto `/`, usada como health check) · DTOs validados (`class-validator`/Zod) · códigos HTTP corretos · nunca expor os models do Prisma diretamente · respostas de erro padronizadas · validar toda entrada.
 
 **Logs:** apenas logging estruturado — nunca `console.log()` solto em produção. Registrar: execução do agente, tool selecionada, resultado da tool, latência do LLM, erros.
 
@@ -189,8 +188,7 @@ Estas decisões não devem mudar:
 ## Variáveis de Ambiente
 
 ```
-OPENAI_API_KEY=
-# ou ANTHROPIC_API_KEY=, conforme o provedor de LLM escolhido
+GEMINI_API_KEY=
 DATABASE_URL=postgresql://user:password@db:5432/agentdb
 POSTGRES_USER=
 POSTGRES_PASSWORD=
