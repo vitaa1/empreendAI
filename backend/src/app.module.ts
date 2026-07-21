@@ -7,6 +7,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { ProductsModule } from './products/products.module';
 import { CustomersModule } from './customers/customers.module';
 import { SalesModule } from './sales/sales.module';
+import { FinanceModule } from './finance/finance.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { SalesModule } from './sales/sales.module';
     ProductsModule,
     CustomersModule,
     SalesModule,
+    FinanceModule,
   ],
   controllers: [AppController],
   providers: [AppService],
