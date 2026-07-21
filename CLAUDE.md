@@ -120,6 +120,8 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 3. Dividir o trabalho em passos pequenos e revisáveis
 4. Só então gerar código — nunca centenas de linhas sem planejamento
 
+Isso vale a cada implementação, não só uma vez no início da feature: antes de cada módulo, service, decorator etc., dizer **como** vai ser feito e **por quê** (a decisão de design por trás), mesmo que em poucas frases.
+
 ---
 
 ## Regras de Runtime
