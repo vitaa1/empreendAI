@@ -81,7 +81,11 @@ export class CustomersService {
     await this.assertOwnership(businessId, id);
     const customer = await this.prisma.customer.update({
       where: { id },
-      data: { ...dto },
+      data: {
+        name: dto.name,
+        contact: dto.contact,
+        notes: dto.notes,
+      },
     });
     return this.toDto(customer);
   }

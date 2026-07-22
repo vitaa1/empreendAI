@@ -163,6 +163,49 @@ describe('SalesService', () => {
       expect(tx.product.findMany).not.toHaveBeenCalled();
       expect(tx.sale.create).not.toHaveBeenCalled();
     });
+
+    it('associa a venda ao cliente quando o customerId informado é do tenant', async () => {
+      tx.customer.findFirst.mockResolvedValue({
+        id: 'cust-1',
+        businessId: BUSINESS_ID,
+      });
+      tx.product.findMany.mockResolvedValue([
+        {
+          id: 'prod-1',
+          businessId: BUSINESS_ID,
+          name: 'Produto A',
+          price: new Prisma.Decimal('10'),
+        },
+      ]);
+      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      tx.sale.create.mockResolvedValue({
+        id: 'sale-1',
+        customerId: 'cust-1',
+        total: new Prisma.Decimal('10'),
+        paymentType: PaymentType.CASH,
+        createdAt: new Date('2026-07-21T00:00:00.000Z'),
+        items: [
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            quantity: 1,
+            unitPrice: new Prisma.Decimal('10'),
+            product: { name: 'Produto A' },
+          },
+        ],
+      });
+
+      const result = await service.create(BUSINESS_ID, {
+        customerId: 'cust-1',
+        paymentType: PaymentType.CASH,
+        items: [{ productId: 'prod-1', quantity: 1 }],
+      });
+
+      expect(tx.customer.findFirst).toHaveBeenCalledWith({
+        where: { id: 'cust-1', businessId: BUSINESS_ID },
+      });
+      expect(result.customerId).toBe('cust-1');
+    });
   });
 
   describe('findAll', () => {
@@ -195,6 +238,18 @@ describe('SalesService', () => {
       };
       expect(findManyArgs.where.businessId).toBe(BUSINESS_ID);
       expect(findManyArgs.where.customerId).toBe('cust-1');
+    });
+
+    it('lista sem aplicar filtros de período ou cliente quando nenhum é informado', async () => {
+      prisma.sale.findMany.mockResolvedValue([]);
+      prisma.sale.count.mockResolvedValue(0);
+
+      await service.findAll(BUSINESS_ID, { page: 1, limit: 20 });
+
+      const findManyArgs = prisma.sale.findMany.mock.calls[0][0] as {
+        where: { businessId: string; customerId?: string; createdAt?: unknown };
+      };
+      expect(findManyArgs.where).toEqual({ businessId: BUSINESS_ID });
     });
   });
 
