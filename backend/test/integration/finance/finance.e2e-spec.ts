@@ -1,9 +1,9 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../../../src/app.module';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { PaymentType } from '../../../src/sales/enums/payment-type.enum';
+import { createTestApp } from '../support/app-factory';
+import { registerAndLogin } from '../support/auth-helper';
 
 const OWNER_EMAIL = 'e2e-finance@empreendai.com';
 const OWNER_BUSINESS = 'Negócio E2E Finance';
@@ -16,41 +16,11 @@ describe('Finance (e2e)', () => {
   let ownerToken: string;
   let otherToken: string;
 
-  const registerAndLogin = async (email: string, businessName: string) => {
-    await request(app.getHttpServer()).post('/api/v1/auth/register').send({
-      email,
-      password: 'senha12345',
-      name: 'Usuário E2E',
-      businessName,
-    });
-
-    const loginResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: 'senha12345' });
-
-    return (loginResponse.body as { accessToken: string }).accessToken;
-  };
-
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    ({ app, prisma } = await createTestApp());
 
-    app = moduleRef.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-    app.setGlobalPrefix('api/v1', { exclude: ['/'] });
-    await app.init();
-
-    prisma = app.get(PrismaService);
-
-    ownerToken = await registerAndLogin(OWNER_EMAIL, OWNER_BUSINESS);
-    otherToken = await registerAndLogin(OTHER_EMAIL, OTHER_BUSINESS);
+    ownerToken = await registerAndLogin(app, OWNER_EMAIL, OWNER_BUSINESS);
+    otherToken = await registerAndLogin(app, OTHER_EMAIL, OTHER_BUSINESS);
   });
 
   afterAll(async () => {
@@ -103,22 +73,6 @@ describe('Finance (e2e)', () => {
       .expect(200);
     expect((listResponse.body as { total: number }).total).toBe(1);
 
-    await request(app.getHttpServer())
-      .get(`/api/v1/finance/expenses/${created.id}`)
-      .set('Authorization', `Bearer ${otherToken}`)
-      .expect(404);
-
-    await request(app.getHttpServer())
-      .patch(`/api/v1/finance/expenses/${created.id}`)
-      .set('Authorization', `Bearer ${otherToken}`)
-      .send({ paid: true })
-      .expect(404);
-
-    await request(app.getHttpServer())
-      .delete(`/api/v1/finance/expenses/${created.id}`)
-      .set('Authorization', `Bearer ${otherToken}`)
-      .expect(404);
-
     const updateResponse = await request(app.getHttpServer())
       .patch(`/api/v1/finance/expenses/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -137,7 +91,38 @@ describe('Finance (e2e)', () => {
       .expect(404);
   });
 
-  it('cria, lista, atualiza e remove uma receita, e isola entre negócios', async () => {
+  it('isola despesas entre negócios diferentes', async () => {
+    const createResponse = await request(app.getHttpServer())
+      .post('/api/v1/finance/expenses')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ description: 'Despesa do dono', amount: 100 })
+      .expect(201);
+    const created = createResponse.body as { id: string };
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ paid: true })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
+    // Limpa o registro para não inflar o teste de indicadores do mês corrente, mais abaixo.
+    await request(app.getHttpServer())
+      .delete(`/api/v1/finance/expenses/${created.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(204);
+  });
+
+  it('cria, atualiza e remove uma receita', async () => {
     const createResponse = await request(app.getHttpServer())
       .post('/api/v1/finance/revenues')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -145,11 +130,6 @@ describe('Finance (e2e)', () => {
       .expect(201);
 
     const created = createResponse.body as { id: string };
-
-    await request(app.getHttpServer())
-      .get(`/api/v1/finance/revenues/${created.id}`)
-      .set('Authorization', `Bearer ${otherToken}`)
-      .expect(404);
 
     await request(app.getHttpServer())
       .patch(`/api/v1/finance/revenues/${created.id}`)
@@ -163,10 +143,53 @@ describe('Finance (e2e)', () => {
       .expect(204);
   });
 
+  it('isola receitas entre negócios diferentes', async () => {
+    const createResponse = await request(app.getHttpServer())
+      .post('/api/v1/finance/revenues')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ description: 'Receita do dono', amount: 100 })
+      .expect(201);
+    const created = createResponse.body as { id: string };
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/finance/revenues/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/finance/revenues/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ amount: 999 })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/finance/revenues/${created.id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(404);
+
+    // Limpa o registro para não inflar o teste de indicadores do mês corrente, mais abaixo.
+    await request(app.getHttpServer())
+      .delete(`/api/v1/finance/revenues/${created.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(204);
+  });
+
   it('calcula os indicadores do mês somando vendas e receitas, e subtraindo despesas', async () => {
     // Os registros criados abaixo têm createdAt = now(), então o mês consultado
     // precisa ser o mês corrente (calculado em UTC, igual ao IndicatorsService).
+    // Comparamos por delta (depois - antes) em vez de valor absoluto, para não
+    // depender de nenhum outro teste deste arquivo ter deixado o tenant "zerado".
     const month = new Date().toISOString().slice(0, 7);
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const beforeBody = before.body as {
+      grossRevenue: number;
+      totalExpenses: number;
+      profit: number;
+    };
 
     const product = await request(app.getHttpServer())
       .post('/api/v1/products')
@@ -208,10 +231,41 @@ describe('Finance (e2e)', () => {
       profit: number;
       profitMargin: number;
     };
-    expect(body.grossRevenue).toBe(250);
-    expect(body.totalExpenses).toBe(70);
-    expect(body.profit).toBe(180);
-    expect(body.profitMargin).toBeCloseTo(72);
+    expect(body.grossRevenue - beforeBody.grossRevenue).toBe(250);
+    expect(body.totalExpenses - beforeBody.totalExpenses).toBe(70);
+    expect(body.profit - beforeBody.profit).toBe(180);
+    expect(body.profitMargin).toBeCloseTo(
+      (body.profit / body.grossRevenue) * 100,
+    );
+  });
+
+  it('isola indicadores entre negócios diferentes', async () => {
+    const month = new Date().toISOString().slice(0, 7);
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    const otherRevenue = await request(app.getHttpServer())
+      .post('/api/v1/finance/revenues')
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ description: 'Receita do outro negócio', amount: 9999 })
+      .expect(201);
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    expect(after.body).toEqual(before.body);
+
+    await request(app.getHttpServer())
+      .delete(
+        `/api/v1/finance/revenues/${(otherRevenue.body as { id: string }).id}`,
+      )
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(204);
   });
 
   it('rejeita formato de mês inválido', async () => {

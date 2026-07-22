@@ -1,8 +1,8 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AppModule } from '../../../src/app.module';
 import { PrismaService } from '../../../src/prisma/prisma.service';
+import { createTestApp } from '../support/app-factory';
+import { registerAndLogin } from '../support/auth-helper';
 
 const OWNER_EMAIL = 'e2e-customers@empreendai.com';
 const OWNER_BUSINESS = 'Negócio E2E Customers';
@@ -15,41 +15,11 @@ describe('Customers (e2e)', () => {
   let ownerToken: string;
   let otherToken: string;
 
-  const registerAndLogin = async (email: string, businessName: string) => {
-    await request(app.getHttpServer()).post('/api/v1/auth/register').send({
-      email,
-      password: 'senha12345',
-      name: 'Usuário E2E',
-      businessName,
-    });
-
-    const loginResponse = await request(app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: 'senha12345' });
-
-    return (loginResponse.body as { accessToken: string }).accessToken;
-  };
-
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    ({ app, prisma } = await createTestApp());
 
-    app = moduleRef.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-    app.setGlobalPrefix('api/v1', { exclude: ['/'] });
-    await app.init();
-
-    prisma = app.get(PrismaService);
-
-    ownerToken = await registerAndLogin(OWNER_EMAIL, OWNER_BUSINESS);
-    otherToken = await registerAndLogin(OTHER_EMAIL, OTHER_BUSINESS);
+    ownerToken = await registerAndLogin(app, OWNER_EMAIL, OWNER_BUSINESS);
+    otherToken = await registerAndLogin(app, OTHER_EMAIL, OTHER_BUSINESS);
   });
 
   afterAll(async () => {

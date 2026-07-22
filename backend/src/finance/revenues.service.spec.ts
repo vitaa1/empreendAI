@@ -94,6 +94,20 @@ describe('RevenuesService', () => {
         NotFoundException,
       );
     });
+
+    it('retorna a receita convertendo Decimal para number', async () => {
+      prisma.revenue.findFirst.mockResolvedValue({
+        id: 'rev-1',
+        description: 'Consultoria extra',
+        amount: new Prisma.Decimal('300'),
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+      });
+
+      const result = await service.findOne(BUSINESS_ID, 'rev-1');
+
+      expect(result.amount).toBe(300);
+      expect(result.description).toBe('Consultoria extra');
+    });
   });
 
   describe('update', () => {
