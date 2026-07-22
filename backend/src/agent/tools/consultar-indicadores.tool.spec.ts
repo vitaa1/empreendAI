@@ -1,0 +1,44 @@
+import { IndicatorsService } from '../../finance/indicators.service';
+import { createConsultarIndicadoresTool } from './consultar-indicadores.tool';
+
+describe('createConsultarIndicadoresTool', () => {
+  it('chama o IndicatorsService com o businessId do config e o mês informado', async () => {
+    const indicatorsService = {
+      getIndicators: jest.fn().mockResolvedValue({
+        month: '2026-07',
+        grossRevenue: 250,
+        totalExpenses: 70,
+        profit: 180,
+        profitMargin: 72,
+      }),
+    } as unknown as IndicatorsService;
+
+    const tool = createConsultarIndicadoresTool(indicatorsService);
+
+    const result = await tool.invoke(
+      { mes: '2026-07' },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    expect(indicatorsService.getIndicators).toHaveBeenCalledWith(
+      'biz-1',
+      '2026-07',
+    );
+    expect(result).toEqual(
+      expect.objectContaining({ grossRevenue: 250, profit: 180 }),
+    );
+  });
+
+  it('lança erro quando businessId não está presente no config', async () => {
+    const indicatorsService = {
+      getIndicators: jest.fn(),
+    } as unknown as IndicatorsService;
+
+    const tool = createConsultarIndicadoresTool(indicatorsService);
+
+    await expect(tool.invoke({ mes: '2026-07' }, {})).rejects.toThrow(
+      'businessId ausente',
+    );
+    expect(indicatorsService.getIndicators).not.toHaveBeenCalled();
+  });
+});
