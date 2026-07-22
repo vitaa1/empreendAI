@@ -1,0 +1,77 @@
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { tool } from '@langchain/core/tools';
+import { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import { z } from 'zod';
+import { LLMProvider } from '../llm/llm-provider.interface';
+import { AgentGraphFactory } from './agent-graph.factory';
+
+describe('AgentGraphFactory', () => {
+  it('roda o loop ReAct: agent chama a tool, tool responde, agent finaliza', async () => {
+    const invoke = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new AIMessage({
+          content: '',
+          tool_calls: [
+            { name: 'fake_tool', args: {}, id: 'call-1', type: 'tool_call' },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(new AIMessage({ content: 'Resposta final' }));
+
+    const bindTools = jest.fn().mockReturnValue({ invoke });
+    const fakeModel = { bindTools } as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const fakeTool = tool(async () => 'resultado da tool', {
+      name: 'fake_tool',
+      description: 'tool fake para teste do grafo',
+      schema: z.object({}),
+    });
+
+    const factory = new AgentGraphFactory(llmProvider);
+    const graph = factory.build([fakeTool]);
+
+    const result = await graph.invoke(
+      { messages: [new HumanMessage('oi')] },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    expect(invoke).toHaveBeenCalledTimes(2);
+    const lastMessage = result.messages[result.messages.length - 1];
+    expect(lastMessage.content).toBe('Resposta final');
+  });
+
+  it('finaliza direto quando a primeira resposta do modelo não pede tool', async () => {
+    const invoke = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new AIMessage({ content: 'Oi! Como posso ajudar?' }),
+      );
+    const bindTools = jest.fn().mockReturnValue({ invoke });
+    const fakeModel = { bindTools } as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const factory = new AgentGraphFactory(llmProvider);
+    const graph = factory.build([]);
+
+    const result = await graph.invoke(
+      { messages: [new HumanMessage('oi')] },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(result.messages[result.messages.length - 1].content).toBe(
+      'Oi! Como posso ajudar?',
+    );
+  });
+
+  it('lança erro quando o modelo não suporta bindTools', () => {
+    const fakeModel = {} as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const factory = new AgentGraphFactory(llmProvider);
+
+    expect(() => factory.build([])).toThrow('não suporta tool calling');
+  });
+});
