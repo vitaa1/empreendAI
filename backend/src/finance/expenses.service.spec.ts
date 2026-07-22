@@ -111,6 +111,23 @@ describe('ExpensesService', () => {
         NotFoundException,
       );
     });
+
+    it('retorna a despesa convertendo Decimal para number', async () => {
+      prisma.expense.findFirst.mockResolvedValue({
+        id: 'exp-1',
+        description: 'Aluguel',
+        amount: new Prisma.Decimal('500'),
+        category: 'Fixas',
+        dueDate: null,
+        paid: false,
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+      });
+
+      const result = await service.findOne(BUSINESS_ID, 'exp-1');
+
+      expect(result.amount).toBe(500);
+      expect(result.description).toBe('Aluguel');
+    });
   });
 
   describe('update', () => {
