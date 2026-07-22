@@ -17,11 +17,11 @@ model User {
 }
 
 model Business {
-  id        String     @id @default(uuid())
-  name      String
-  cnpj      String?
-  owner     User       @relation(fields: [ownerId], references: [id])
-  ownerId   String     @unique
+  id            String         @id @default(uuid())
+  name          String
+  cnpj          String?
+  owner         User           @relation(fields: [ownerId], references: [id])
+  ownerId       String         @unique
   products      Product[]
   customers     Customer[]
   sales         Sale[]

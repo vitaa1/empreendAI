@@ -5,6 +5,8 @@ import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { LLMProvider } from './llm-provider.interface';
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
+// Determinístico: o agente decide qual tool chamar, não deve "criar" respostas.
+const TEMPERATURE = 0;
 
 @Injectable()
 export class GeminiLlmProvider implements LLMProvider {
@@ -14,7 +16,7 @@ export class GeminiLlmProvider implements LLMProvider {
     this.model = new ChatGoogleGenerativeAI({
       apiKey: configService.getOrThrow<string>('GEMINI_API_KEY'),
       model: configService.get<string>('GEMINI_MODEL') ?? DEFAULT_MODEL,
-      temperature: 0,
+      temperature: TEMPERATURE,
     });
   }
 

@@ -40,6 +40,14 @@ describe('AgentGraphFactory', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
     const lastMessage = result.messages[result.messages.length - 1];
     expect(lastMessage.content).toBe('Resposta final');
+
+    // O config repassado ao modelo precisa carregar o mesmo businessId
+    // recebido pelo grafo — é o que propaga callbacks/streaming/cancelamento
+    // da invocação do LLM para fora do node "agent".
+    const configArg = invoke.mock.calls[0][1] as {
+      configurable?: { businessId?: string };
+    };
+    expect(configArg?.configurable?.businessId).toBe('biz-1');
   });
 
   it('finaliza direto quando a primeira resposta do modelo não pede tool', async () => {

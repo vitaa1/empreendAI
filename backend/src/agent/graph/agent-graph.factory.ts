@@ -4,6 +4,7 @@ import {
   MessagesAnnotation,
   StateGraph,
   START,
+  type LangGraphRunnableConfig,
 } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import type { StructuredToolInterface } from '@langchain/core/tools';
@@ -36,8 +37,11 @@ export class AgentGraphFactory {
     const modelWithTools = model.bindTools(tools);
     const toolNode = new ToolNode(tools);
 
-    const agentNode = async (state: AgentState) => {
-      const response = await modelWithTools.invoke(state.messages);
+    const agentNode = async (
+      state: AgentState,
+      config: LangGraphRunnableConfig,
+    ) => {
+      const response = await modelWithTools.invoke(state.messages, config);
       return { messages: [response] };
     };
 
