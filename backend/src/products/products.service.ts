@@ -91,7 +91,14 @@ export class ProductsService {
     await this.assertOwnership(businessId, id);
     const product = await this.prisma.product.update({
       where: { id },
-      data: { ...dto },
+      data: {
+        name: dto.name,
+        category: dto.category,
+        price: dto.price,
+        stock: dto.stock,
+        supplier: dto.supplier,
+        code: dto.code,
+      },
     });
     return this.toDto(product);
   }

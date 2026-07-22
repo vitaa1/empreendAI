@@ -126,6 +126,18 @@ describe('ProductsService', () => {
       expect(findManyArgs.skip).toBe(10);
       expect(findManyArgs.take).toBe(10);
     });
+
+    it('lista sem aplicar filtro de busca ou categoria quando nenhum é informado', async () => {
+      prisma.product.findMany.mockResolvedValue([]);
+      prisma.product.count.mockResolvedValue(0);
+
+      await service.findAll(BUSINESS_ID, { page: 1, limit: 20 });
+
+      const findManyArgs = prisma.product.findMany.mock.calls[0][0] as {
+        where: { businessId: string; category?: string };
+      };
+      expect(findManyArgs.where).toEqual({ businessId: BUSINESS_ID });
+    });
   });
 
   describe('findOne', () => {

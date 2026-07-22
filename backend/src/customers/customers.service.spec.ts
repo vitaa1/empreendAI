@@ -97,6 +97,18 @@ describe('CustomersService', () => {
       expect(findManyArgs.skip).toBe(10);
       expect(findManyArgs.take).toBe(10);
     });
+
+    it('lista sem aplicar filtro de busca quando nenhum é informado', async () => {
+      prisma.customer.findMany.mockResolvedValue([]);
+      prisma.customer.count.mockResolvedValue(0);
+
+      await service.findAll(BUSINESS_ID, { page: 1, limit: 20 });
+
+      const findManyArgs = prisma.customer.findMany.mock.calls[0][0] as {
+        where: { businessId: string; name?: unknown };
+      };
+      expect(findManyArgs.where).toEqual({ businessId: BUSINESS_ID });
+    });
   });
 
   describe('findOne', () => {
