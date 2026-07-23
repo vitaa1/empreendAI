@@ -13,16 +13,20 @@ import { AgentController } from './agent.controller';
   imports: [FinanceModule],
   controllers: [AgentController],
   providers: [
+    GeminiLlmProvider,
     {
       provide: LLM_PROVIDER,
-      useFactory: (configService: ConfigService): LLMProvider => {
+      useFactory: (
+        configService: ConfigService,
+        geminiLlmProvider: GeminiLlmProvider,
+      ): LLMProvider => {
         const provider = configService.get<string>('LLM_PROVIDER') ?? 'gemini';
         if (provider !== 'gemini') {
           throw new Error(`LLM_PROVIDER "${provider}" não suportado`);
         }
-        return new GeminiLlmProvider(configService);
+        return geminiLlmProvider;
       },
-      inject: [ConfigService],
+      inject: [ConfigService, GeminiLlmProvider],
     },
     AgentGraphFactory,
     ToolsProvider,
