@@ -8,6 +8,7 @@ import {
 } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import type { StructuredToolInterface } from '@langchain/core/tools';
+import type { AIMessageChunk } from '@langchain/core/messages';
 import { LLM_PROVIDER, type LLMProvider } from '../llm/llm-provider.interface';
 
 type AgentState = typeof MessagesAnnotation.State;
@@ -41,8 +42,17 @@ export class AgentGraphFactory {
       state: AgentState,
       config: LangGraphRunnableConfig,
     ) => {
-      const response = await modelWithTools.invoke(state.messages, config);
-      return { messages: [response] };
+      // .stream() (não .invoke()) para o graph.streamEvents() do endpoint de
+      // chat conseguir emitir eventos "on_chat_model_stream" por token — é
+      // o que o adapter do Vercel AI SDK usa para montar o streaming de
+      // texto no cliente. Os chunks são concatenados para formar a
+      // mensagem final (com tool_calls completos) que o grafo espera.
+      const stream = await modelWithTools.stream(state.messages, config);
+      let response: AIMessageChunk | undefined;
+      for await (const chunk of stream) {
+        response = response ? response.concat(chunk) : chunk;
+      }
+      return { messages: response ? [response] : [] };
     };
 
     return new StateGraph(MessagesAnnotation)

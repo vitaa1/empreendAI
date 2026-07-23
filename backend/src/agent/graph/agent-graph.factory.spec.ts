@@ -1,25 +1,50 @@
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { AIMessageChunk, HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { z } from 'zod';
 import { LLMProvider } from '../llm/llm-provider.interface';
 import { AgentGraphFactory } from './agent-graph.factory';
 
+function asyncIterableOf<T>(items: T[]): AsyncIterable<T> {
+  return {
+    [Symbol.asyncIterator]() {
+      let i = 0;
+      return {
+        next: () =>
+          Promise.resolve(
+            i < items.length
+              ? { value: items[i++], done: false as const }
+              : { value: undefined, done: true as const },
+          ),
+      };
+    },
+  };
+}
+
 describe('AgentGraphFactory', () => {
   it('roda o loop ReAct: agent chama a tool, tool responde, agent finaliza', async () => {
-    const invoke = jest
+    const stream = jest
       .fn()
       .mockResolvedValueOnce(
-        new AIMessage({
-          content: '',
-          tool_calls: [
-            { name: 'fake_tool', args: {}, id: 'call-1', type: 'tool_call' },
-          ],
-        }),
+        asyncIterableOf([
+          new AIMessageChunk({
+            content: '',
+            tool_calls: [
+              { name: 'fake_tool', args: {}, id: 'call-1', type: 'tool_call' },
+            ],
+          }),
+        ]),
       )
-      .mockResolvedValueOnce(new AIMessage({ content: 'Resposta final' }));
+      // Duas partes, para provar que os chunks são concatenados (não só o
+      // primeiro é usado) ao formar a mensagem final.
+      .mockResolvedValueOnce(
+        asyncIterableOf([
+          new AIMessageChunk({ content: 'Resposta ' }),
+          new AIMessageChunk({ content: 'final' }),
+        ]),
+      );
 
-    const bindTools = jest.fn().mockReturnValue({ invoke });
+    const bindTools = jest.fn().mockReturnValue({ stream });
     const fakeModel = { bindTools } as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
@@ -37,26 +62,28 @@ describe('AgentGraphFactory', () => {
       { configurable: { businessId: 'biz-1' } },
     );
 
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(stream).toHaveBeenCalledTimes(2);
     const lastMessage = result.messages[result.messages.length - 1];
     expect(lastMessage.content).toBe('Resposta final');
 
     // O config repassado ao modelo precisa carregar o mesmo businessId
     // recebido pelo grafo — é o que propaga callbacks/streaming/cancelamento
     // da invocação do LLM para fora do node "agent".
-    const configArg = invoke.mock.calls[0][1] as {
+    const configArg = stream.mock.calls[0][1] as {
       configurable?: { businessId?: string };
     };
     expect(configArg?.configurable?.businessId).toBe('biz-1');
   });
 
   it('finaliza direto quando a primeira resposta do modelo não pede tool', async () => {
-    const invoke = jest
+    const stream = jest
       .fn()
       .mockResolvedValueOnce(
-        new AIMessage({ content: 'Oi! Como posso ajudar?' }),
+        asyncIterableOf([
+          new AIMessageChunk({ content: 'Oi! Como posso ajudar?' }),
+        ]),
       );
-    const bindTools = jest.fn().mockReturnValue({ invoke });
+    const bindTools = jest.fn().mockReturnValue({ stream });
     const fakeModel = { bindTools } as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
@@ -68,7 +95,7 @@ describe('AgentGraphFactory', () => {
       { configurable: { businessId: 'biz-1' } },
     );
 
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(stream).toHaveBeenCalledTimes(1);
     expect(result.messages[result.messages.length - 1].content).toBe(
       'Oi! Como posso ajudar?',
     );
