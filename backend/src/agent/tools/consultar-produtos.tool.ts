@@ -2,6 +2,7 @@ import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
 import { ProductsService } from '../../products/products.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
+import { runToolSafely } from './tool-error-handler';
 
 const schema = z.object({
   busca: z.string().optional().describe('Busca por nome do produto'),
@@ -28,13 +29,17 @@ export function createConsultarProdutosTool(productsService: ProductsService) {
     async (
       input: z.infer<typeof schema>,
       config: ToolRunnableConfig<AgentConfigurable>,
-    ) =>
-      productsService.findAll(getBusinessId(config), {
-        page: input.pagina ?? 1,
-        limit: 20,
-        search: input.busca,
-        stockBelow: input.estoqueAbaixoDe,
-      }),
+    ) => {
+      const businessId = getBusinessId(config);
+      return runToolSafely(() =>
+        productsService.findAll(businessId, {
+          page: input.pagina ?? 1,
+          limit: 20,
+          search: input.busca,
+          stockBelow: input.estoqueAbaixoDe,
+        }),
+      );
+    },
     {
       name: 'consultarProdutos',
       description:

@@ -2,6 +2,7 @@ import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
 import { SalesService } from '../../sales/sales.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
+import { runToolSafely } from './tool-error-handler';
 
 // z.string().date() (não regex manual) valida calendário de verdade — um
 // regex de formato aceitaria "2026-02-30", que o Prisma/Date interpretaria
@@ -31,14 +32,18 @@ export function createConsultarVendasTool(salesService: SalesService) {
     async (
       input: z.infer<typeof schema>,
       config: ToolRunnableConfig<AgentConfigurable>,
-    ) =>
-      salesService.findAll(getBusinessId(config), {
-        page: input.pagina ?? 1,
-        limit: 20,
-        from: input.de,
-        to: input.ate,
-        customerId: input.clienteId,
-      }),
+    ) => {
+      const businessId = getBusinessId(config);
+      return runToolSafely(() =>
+        salesService.findAll(businessId, {
+          page: input.pagina ?? 1,
+          limit: 20,
+          from: input.de,
+          to: input.ate,
+          customerId: input.clienteId,
+        }),
+      );
+    },
     {
       name: 'consultarVendas',
       description:

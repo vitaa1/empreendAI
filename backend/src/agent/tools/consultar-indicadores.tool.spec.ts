@@ -41,4 +41,19 @@ describe('createConsultarIndicadoresTool', () => {
     );
     expect(indicatorsService.getIndicators).not.toHaveBeenCalled();
   });
+
+  it('genericiza erro que não seja uma HttpException curada', async () => {
+    const indicatorsService = {
+      getIndicators: jest.fn().mockRejectedValue(new Error('conexão perdida')),
+    } as unknown as IndicatorsService;
+
+    const tool = createConsultarIndicadoresTool(indicatorsService);
+
+    await expect(
+      tool.invoke(
+        { mes: '2026-07' },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow('Não foi possível completar a ação.');
+  });
 });

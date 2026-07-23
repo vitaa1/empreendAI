@@ -99,4 +99,15 @@ describe('createConsultarVendasTool', () => {
     await expect(tool.invoke({}, {})).rejects.toThrow('businessId ausente');
     expect(salesService.findAll).not.toHaveBeenCalled();
   });
+
+  it('genericiza erro que não seja uma HttpException curada', async () => {
+    const salesService = {
+      findAll: jest.fn().mockRejectedValue(new Error('conexão perdida')),
+    } as unknown as SalesService;
+    const tool = createConsultarVendasTool(salesService);
+
+    await expect(
+      tool.invoke({}, { configurable: { businessId: 'biz-1' } }),
+    ).rejects.toThrow('Não foi possível completar a ação.');
+  });
 });

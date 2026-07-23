@@ -118,6 +118,62 @@ describe('AgentGraphFactory', () => {
     ).rejects.toThrow('O modelo não retornou nenhum conteúdo');
   });
 
+  it('captura erro lançado pela tool (ex.: estoque insuficiente) e converte em ToolMessage de erro, sem derrubar o grafo', async () => {
+    // Não é lógica nossa — é o comportamento padrão do ToolNode prebuilt
+    // (handleToolErrors: true, confirmado no código-fonte do
+    // @langchain/langgraph). Este teste prova que as tools de escrita
+    // (registrarVenda etc.), que propagam exceções do Service (ex.:
+    // ConflictException por estoque insuficiente), não derrubam o grafo —
+    // o modelo recebe o erro como uma ToolMessage e decide como reagir.
+    const stream = jest
+      .fn()
+      .mockResolvedValueOnce(
+        asyncIterableOf([
+          new AIMessageChunk({
+            content: '',
+            tool_calls: [
+              { name: 'falha_tool', args: {}, id: 'call-1', type: 'tool_call' },
+            ],
+          }),
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asyncIterableOf([
+          new AIMessageChunk({ content: 'Não consegui completar a ação.' }),
+        ]),
+      );
+
+    const bindTools = jest.fn().mockReturnValue({ stream });
+    const fakeModel = { bindTools } as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const falhaTool = tool(
+      async () => {
+        throw new Error('Estoque insuficiente para o produto "Coxinha"');
+      },
+      {
+        name: 'falha_tool',
+        description: 'tool fake que sempre lança erro',
+        schema: z.object({}),
+      },
+    );
+
+    const factory = new AgentGraphFactory(llmProvider);
+    const graph = factory.build([falhaTool]);
+
+    const result = await graph.invoke(
+      { messages: [new HumanMessage('vende 999 coxinhas')] },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    const toolMessage = result.messages.find((m) => m.getType() === 'tool');
+    expect(toolMessage?.content).toContain('Estoque insuficiente');
+    expect(stream).toHaveBeenCalledTimes(2);
+    expect(result.messages[result.messages.length - 1].content).toBe(
+      'Não consegui completar a ação.',
+    );
+  });
+
   it('lança erro quando o modelo não suporta bindTools', () => {
     const fakeModel = {} as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
