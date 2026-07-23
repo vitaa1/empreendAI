@@ -9,5 +9,6 @@ import { IndicatorsService } from './indicators.service';
 @Module({
   controllers: [ExpensesController, RevenuesController, IndicatorsController],
   providers: [ExpensesService, RevenuesService, IndicatorsService],
+  exports: [IndicatorsService],
 })
 export class FinanceModule {}

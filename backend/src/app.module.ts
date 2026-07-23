@@ -8,6 +8,7 @@ import { ProductsModule } from './products/products.module';
 import { CustomersModule } from './customers/customers.module';
 import { SalesModule } from './sales/sales.module';
 import { FinanceModule } from './finance/finance.module';
+import { AgentModule } from './agent/agent.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { FinanceModule } from './finance/finance.module';
     CustomersModule,
     SalesModule,
     FinanceModule,
+    AgentModule,
   ],
   controllers: [AppController],
   providers: [AppService],

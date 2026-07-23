@@ -1,0 +1,33 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { FinanceModule } from '../finance/finance.module';
+import { LLM_PROVIDER, type LLMProvider } from './llm/llm-provider.interface';
+import { GeminiLlmProvider } from './llm/gemini-llm.provider';
+import { AgentGraphFactory } from './graph/agent-graph.factory';
+import { ToolsProvider } from './tools/tools.provider';
+import { ConversationsService } from './conversations/conversations.service';
+import { AgentService } from './agent.service';
+import { AgentController } from './agent.controller';
+
+@Module({
+  imports: [FinanceModule],
+  controllers: [AgentController],
+  providers: [
+    {
+      provide: LLM_PROVIDER,
+      useFactory: (configService: ConfigService): LLMProvider => {
+        const provider = configService.get<string>('LLM_PROVIDER') ?? 'gemini';
+        if (provider !== 'gemini') {
+          throw new Error(`LLM_PROVIDER "${provider}" não suportado`);
+        }
+        return new GeminiLlmProvider(configService);
+      },
+      inject: [ConfigService],
+    },
+    AgentGraphFactory,
+    ToolsProvider,
+    ConversationsService,
+    AgentService,
+  ],
+})
+export class AgentModule {}
