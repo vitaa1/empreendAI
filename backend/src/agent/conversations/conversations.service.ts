@@ -28,18 +28,29 @@ export class ConversationsService {
     });
   }
 
-  loadHistory(conversationId: string): Promise<Message[]> {
+  // businessId é redundante com a checagem já feita em ensureConversation,
+  // mas exigi-lo aqui também evita que um chamador futuro (ex.: um endpoint
+  // de histórico) esqueça de validar a posse da conversa antes de ler/
+  // escrever mensagens — defesa em profundidade contra IDOR entre negócios.
+  loadHistory(businessId: string, conversationId: string): Promise<Message[]> {
     return this.prisma.message.findMany({
-      where: { conversationId },
+      where: { conversationId, conversation: { businessId } },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  appendMessage(
+  async appendMessage(
+    businessId: string,
     conversationId: string,
     role: MessageRole,
     content: string,
   ): Promise<Message> {
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, businessId },
+    });
+    if (!conversation) {
+      throw new ForbiddenException('Esta conversa não pertence a este negócio');
+    }
     return this.prisma.message.create({
       data: { conversationId, role, content },
     });

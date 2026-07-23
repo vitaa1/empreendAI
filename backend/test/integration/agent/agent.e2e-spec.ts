@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
@@ -11,6 +12,8 @@ import { registerAndLogin } from '../support/auth-helper';
 
 const OWNER_EMAIL = 'e2e-agent@empreendai.com';
 const OWNER_BUSINESS = 'Negócio E2E Agent';
+const OTHER_EMAIL = 'e2e-agent-outro@empreendai.com';
+const OTHER_BUSINESS = 'Negócio E2E Agent Outro';
 const FAKE_ANSWER = 'Você faturou R$ 250,00 este mês.';
 
 // FakeListChatModel é um BaseChatModel de verdade (não um objeto plano) —
@@ -27,6 +30,7 @@ describe('Agent chat (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let ownerToken: string;
+  let conversationId: string;
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp((builder) =>
@@ -37,26 +41,44 @@ describe('Agent chat (e2e)', () => {
   });
 
   afterAll(async () => {
+    const businessNames = [OWNER_BUSINESS, OTHER_BUSINESS];
     await prisma.message.deleteMany({
-      where: { conversation: { business: { name: OWNER_BUSINESS } } },
+      where: { conversation: { business: { name: { in: businessNames } } } },
     });
     await prisma.conversation.deleteMany({
-      where: { business: { name: OWNER_BUSINESS } },
+      where: { business: { name: { in: businessNames } } },
     });
-    await prisma.business.deleteMany({ where: { name: OWNER_BUSINESS } });
-    await prisma.user.deleteMany({ where: { email: OWNER_EMAIL } });
+    await prisma.business.deleteMany({
+      where: { name: { in: businessNames } },
+    });
+    await prisma.user.deleteMany({
+      where: { email: { in: [OWNER_EMAIL, OTHER_EMAIL] } },
+    });
     await app.close();
   });
 
   it('rejeita acesso sem token', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/agent/chat')
-      .send({ id: 'conv-sem-token', messages: [] })
+      .send({ id: randomUUID(), messages: [] })
       .expect(401);
   });
 
+  it('rejeita id de conversa que não é um UUID', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/agent/chat')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        id: 'não-e-um-uuid',
+        messages: [
+          { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'oi' }] },
+        ],
+      })
+      .expect(400);
+  });
+
   it('processa uma mensagem, transmite a resposta via streaming e persiste a conversa', async () => {
-    const conversationId = 'e2e-conv-1';
+    conversationId = randomUUID();
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/agent/chat')
@@ -98,28 +120,17 @@ describe('Agent chat (e2e)', () => {
   });
 
   it('rejeita conversa que pertence a outro negócio', async () => {
-    const otherToken = await registerAndLogin(
-      app,
-      'e2e-agent-outro@empreendai.com',
-      'Negócio E2E Agent Outro',
-    );
+    const otherToken = await registerAndLogin(app, OTHER_EMAIL, OTHER_BUSINESS);
 
     await request(app.getHttpServer())
       .post('/api/v1/agent/chat')
       .set('Authorization', `Bearer ${otherToken}`)
       .send({
-        id: 'e2e-conv-1',
+        id: conversationId,
         messages: [
           { id: 'm2', role: 'user', parts: [{ type: 'text', text: 'oi' }] },
         ],
       })
       .expect(403);
-
-    await prisma.business.deleteMany({
-      where: { name: 'Negócio E2E Agent Outro' },
-    });
-    await prisma.user.deleteMany({
-      where: { email: 'e2e-agent-outro@empreendai.com' },
-    });
   });
 });

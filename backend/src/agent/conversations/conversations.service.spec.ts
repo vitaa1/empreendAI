@@ -6,13 +6,21 @@ import { ConversationsService } from './conversations.service';
 describe('ConversationsService', () => {
   let service: ConversationsService;
   let prisma: {
-    conversation: { findUnique: jest.Mock; create: jest.Mock };
+    conversation: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      create: jest.Mock;
+    };
     message: { findMany: jest.Mock; create: jest.Mock };
   };
 
   beforeEach(() => {
     prisma = {
-      conversation: { findUnique: jest.fn(), create: jest.fn() },
+      conversation: {
+        findUnique: jest.fn(),
+        findFirst: jest.fn(),
+        create: jest.fn(),
+      },
       message: { findMany: jest.fn(), create: jest.fn() },
     };
     service = new ConversationsService(prisma as unknown as PrismaService);
@@ -60,24 +68,34 @@ describe('ConversationsService', () => {
   });
 
   describe('loadHistory', () => {
-    it('busca as mensagens ordenadas por criação', async () => {
+    it('busca as mensagens ordenadas por criação, filtrando pelo negócio dono da conversa', async () => {
       prisma.message.findMany.mockResolvedValue([]);
 
-      await service.loadHistory('conv-1');
+      await service.loadHistory('biz-1', 'conv-1');
 
       expect(prisma.message.findMany).toHaveBeenCalledWith({
-        where: { conversationId: 'conv-1' },
+        where: {
+          conversationId: 'conv-1',
+          conversation: { businessId: 'biz-1' },
+        },
         orderBy: { createdAt: 'asc' },
       });
     });
   });
 
   describe('appendMessage', () => {
-    it('cria a mensagem com o role e conteúdo informados', async () => {
+    it('cria a mensagem quando a conversa pertence ao negócio informado', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+      });
       prisma.message.create.mockResolvedValue({});
 
-      await service.appendMessage('conv-1', MessageRole.USER, 'oi');
+      await service.appendMessage('biz-1', 'conv-1', MessageRole.USER, 'oi');
 
+      expect(prisma.conversation.findFirst).toHaveBeenCalledWith({
+        where: { id: 'conv-1', businessId: 'biz-1' },
+      });
       expect(prisma.message.create).toHaveBeenCalledWith({
         data: {
           conversationId: 'conv-1',
@@ -85,6 +103,15 @@ describe('ConversationsService', () => {
           content: 'oi',
         },
       });
+    });
+
+    it('lança ForbiddenException quando a conversa não pertence ao negócio informado', async () => {
+      prisma.conversation.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.appendMessage('biz-1', 'conv-1', MessageRole.USER, 'oi'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.message.create).not.toHaveBeenCalled();
     });
   });
 });
