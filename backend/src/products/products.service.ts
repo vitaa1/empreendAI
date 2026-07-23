@@ -53,6 +53,9 @@ export class ProductsService {
       ...(query.search
         ? { name: { contains: query.search, mode: 'insensitive' } }
         : {}),
+      ...(query.stockBelow !== undefined
+        ? { stock: { lt: query.stockBelow } }
+        : {}),
     };
 
     const [items, total] = await Promise.all([

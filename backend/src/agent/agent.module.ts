@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FinanceModule } from '../finance/finance.module';
+import { SalesModule } from '../sales/sales.module';
+import { ProductsModule } from '../products/products.module';
+import { CustomersModule } from '../customers/customers.module';
 import { LLM_PROVIDER, type LLMProvider } from './llm/llm-provider.interface';
 import { GeminiLlmProvider } from './llm/gemini-llm.provider';
 import { AgentGraphFactory } from './graph/agent-graph.factory';
@@ -10,7 +13,7 @@ import { AgentService } from './agent.service';
 import { AgentController } from './agent.controller';
 
 @Module({
-  imports: [FinanceModule],
+  imports: [FinanceModule, SalesModule, ProductsModule, CustomersModule],
   controllers: [AgentController],
   providers: [
     GeminiLlmProvider,

@@ -95,6 +95,53 @@ describe('Products (e2e)', () => {
       .expect(400);
   });
 
+  it('lista produtos filtrando por estoque abaixo de um valor (stockBelow)', async () => {
+    const lowStock = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Produto estoque baixo', price: 10, stock: 2 })
+      .expect(201);
+    const highStock = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Produto estoque alto', price: 10, stock: 100 })
+      .expect(201);
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/products?stockBelow=10')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    const ids = (response.body as { items: { id: string }[] }).items.map(
+      (item) => item.id,
+    );
+    expect(ids).toContain((lowStock.body as { id: string }).id);
+    expect(ids).not.toContain((highStock.body as { id: string }).id);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/products/${(lowStock.body as { id: string }).id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/products/${(highStock.body as { id: string }).id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(204);
+  });
+
+  it('rejeita stockBelow negativo na listagem', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/products?stockBelow=-1')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(400);
+  });
+
+  it('rejeita stockBelow acima do limite permitido', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/products?stockBelow=1000001')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(400);
+  });
+
   it('isola produtos entre negócios diferentes', async () => {
     const createResponse = await request(app.getHttpServer())
       .post('/api/v1/products')

@@ -1,14 +1,25 @@
 import { IndicatorsService } from '../../finance/indicators.service';
+import { SalesService } from '../../sales/sales.service';
+import { ProductsService } from '../../products/products.service';
+import { CustomersService } from '../../customers/customers.service';
 import { ToolsProvider } from './tools.provider';
 
 describe('ToolsProvider', () => {
   it('monta a lista de tools do agente', () => {
-    const indicatorsService = {} as IndicatorsService;
-    const provider = new ToolsProvider(indicatorsService);
+    const provider = new ToolsProvider(
+      {} as IndicatorsService,
+      {} as SalesService,
+      {} as ProductsService,
+      {} as CustomersService,
+    );
 
     const tools = provider.build();
 
-    expect(tools).toHaveLength(1);
-    expect(tools[0].name).toBe('consultarIndicadores');
+    expect(tools.map((t) => t.name)).toEqual([
+      'consultarIndicadores',
+      'consultarVendas',
+      'consultarProdutos',
+      'consultarClientes',
+    ]);
   });
 });

@@ -138,6 +138,21 @@ describe('ProductsService', () => {
       };
       expect(findManyArgs.where).toEqual({ businessId: BUSINESS_ID });
     });
+
+    it('filtra produtos com estoque abaixo do valor informado (stockBelow)', async () => {
+      prisma.product.findMany.mockResolvedValue([]);
+      prisma.product.count.mockResolvedValue(0);
+
+      await service.findAll(BUSINESS_ID, { page: 1, limit: 20, stockBelow: 5 });
+
+      const findManyArgs = prisma.product.findMany.mock.calls[0][0] as {
+        where: { businessId: string; stock?: { lt: number } };
+      };
+      expect(findManyArgs.where).toEqual({
+        businessId: BUSINESS_ID,
+        stock: { lt: 5 },
+      });
+    });
   });
 
   describe('findOne', () => {
