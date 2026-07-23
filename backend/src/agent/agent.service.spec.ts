@@ -1,6 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { MessageRole } from '@prisma/client';
-import type { UIMessage } from 'ai';
+import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { ConversationsService } from './conversations/conversations.service';
 import { ToolsProvider } from './tools/tools.provider';
 import { AgentGraphFactory } from './graph/agent-graph.factory';
@@ -16,6 +16,17 @@ jest.unstable_mockModule('@ai-sdk/langchain', () => ({
   toBaseMessages,
   toUIMessageStream,
 }));
+
+function streamOf(chunks: unknown[]): ReadableStream {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+}
 
 describe('AgentService', () => {
   let AgentService: typeof import('./agent.service').AgentService;
@@ -56,8 +67,26 @@ describe('AgentService', () => {
     };
 
     toBaseMessages.mockResolvedValue(['fake-human-message']);
-    toUIMessageStream.mockReturnValue('fake-ui-message-stream');
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'Resposta ' },
+        { type: 'text-delta', id: 'run-1', delta: 'final' },
+        { type: 'text-end', id: 'run-1' },
+      ]),
+    );
   });
+
+  const readAllChunks = async (stream: ReadableStream): Promise<unknown[]> => {
+    const reader = stream.getReader();
+    const chunks: unknown[] = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+    return chunks;
+  };
 
   const buildService = () =>
     new AgentService(
@@ -82,18 +111,33 @@ describe('AgentService', () => {
     expect(conversationsService.ensureConversation).not.toHaveBeenCalled();
   });
 
+  it('lança BadRequestException quando a última mensagem não tem "parts" (shape inválido)', async () => {
+    const service = buildService();
+    const messages = [{ id: 'm0', role: 'user' } as unknown as UIMessage];
+
+    await expect(
+      service.streamChat('biz-1', 'conv-1', messages),
+    ).rejects.toThrow(BadRequestException);
+    expect(conversationsService.ensureConversation).not.toHaveBeenCalled();
+  });
+
   it('garante a conversa, persiste a mensagem do usuário e invoca o grafo com o businessId isolado', async () => {
     const service = buildService();
     const messages = [buildUserMessage('quanto vendi esse mês?')];
 
     const result = await service.streamChat('biz-1', 'conv-1', messages);
+    await readAllChunks(result);
 
     expect(conversationsService.ensureConversation).toHaveBeenCalledWith(
       'biz-1',
       'conv-1',
     );
-    expect(conversationsService.loadHistory).toHaveBeenCalledWith('conv-1');
+    expect(conversationsService.loadHistory).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+    );
     expect(conversationsService.appendMessage).toHaveBeenCalledWith(
+      'biz-1',
       'conv-1',
       MessageRole.USER,
       'quanto vendi esse mês?',
@@ -105,28 +149,73 @@ describe('AgentService', () => {
       { messages: ['fake-human-message'] },
       { version: 'v2', configurable: { businessId: 'biz-1' } },
     );
-    expect(toUIMessageStream).toHaveBeenCalledWith(
-      'fake-graph-stream',
-      expect.objectContaining({ onFinal: expect.any(Function) }),
-    );
-    expect(result).toBe('fake-ui-message-stream');
+    expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
   });
 
-  it('persiste a resposta do assistente quando o stream termina (onFinal)', async () => {
+  it('acumula o texto do stream e persiste a resposta do assistente só depois que o stream termina', async () => {
     const service = buildService();
     const messages = [buildUserMessage('oi')];
 
-    await service.streamChat('biz-1', 'conv-1', messages);
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
 
-    const { onFinal } = toUIMessageStream.mock.calls[0][1] as {
-      onFinal: (completion: string) => Promise<void>;
-    };
-    await onFinal('Resposta final do agente');
+    // Antes do stream terminar de ser consumido, nada além da mensagem do
+    // usuário deve ter sido persistido — a resposta do assistente só é
+    // conhecida (e gravada) no fechamento do stream.
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(1);
 
-    expect(conversationsService.appendMessage).toHaveBeenCalledWith(
+    await readAllChunks(result);
+
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(2);
+    expect(conversationsService.appendMessage).toHaveBeenNthCalledWith(
+      2,
+      'biz-1',
       'conv-1',
       MessageRole.ASSISTANT,
-      'Resposta final do agente',
+      'Resposta final',
     );
+  });
+
+  it('sanitiza o texto de erro antes de repassar ao cliente, loga o erro real e não persiste resposta truncada', async () => {
+    const loggerErrorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'Resposta parc' },
+        {
+          type: 'error',
+          errorText:
+            '[GoogleGenerativeAI Error]: 404 Not Found — detalhe interno do provedor',
+        },
+      ]),
+    );
+
+    const service = buildService();
+    const messages = [buildUserMessage('oi')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+    const chunks = await readAllChunks(result);
+
+    expect(chunks).toContainEqual({
+      type: 'error',
+      errorText: 'Ocorreu um erro ao processar sua mensagem.',
+    });
+    expect(loggerErrorSpy).toHaveBeenCalledWith(
+      '[GoogleGenerativeAI Error]: 404 Not Found — detalhe interno do provedor',
+    );
+
+    // Só a mensagem do usuário foi persistida — a resposta truncada
+    // ("Resposta parc") do assistente NÃO deve ser gravada como se fosse
+    // completa.
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(1);
+    expect(conversationsService.appendMessage).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+      MessageRole.USER,
+      'oi',
+    );
+
+    loggerErrorSpy.mockRestore();
   });
 });

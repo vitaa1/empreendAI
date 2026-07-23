@@ -52,7 +52,15 @@ export class AgentGraphFactory {
       for await (const chunk of stream) {
         response = response ? response.concat(chunk) : chunk;
       }
-      return { messages: response ? [response] : [] };
+      if (!response) {
+        // Sem nenhum chunk, o turno terminaria silenciosamente sem resposta
+        // do assistente (o state não muda, shouldContinue vê a mensagem
+        // anterior e finaliza) — o usuário não recebe nem resposta nem erro.
+        // Lançar aqui propaga como evento de erro no streamEvents(), que o
+        // endpoint de chat já sabe sanitizar/logar.
+        throw new Error('O modelo não retornou nenhum conteúdo');
+      }
+      return { messages: [response] };
     };
 
     return new StateGraph(MessagesAnnotation)

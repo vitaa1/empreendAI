@@ -101,6 +101,23 @@ describe('AgentGraphFactory', () => {
     );
   });
 
+  it('lança erro quando o modelo não retorna nenhum chunk', async () => {
+    const stream = jest.fn().mockResolvedValueOnce(asyncIterableOf([]));
+    const bindTools = jest.fn().mockReturnValue({ stream });
+    const fakeModel = { bindTools } as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const factory = new AgentGraphFactory(llmProvider);
+    const graph = factory.build([]);
+
+    await expect(
+      graph.invoke(
+        { messages: [new HumanMessage('oi')] },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow('O modelo não retornou nenhum conteúdo');
+  });
+
   it('lança erro quando o modelo não suporta bindTools', () => {
     const fakeModel = {} as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
