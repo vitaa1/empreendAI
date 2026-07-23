@@ -43,7 +43,7 @@ describe('GeminiLlmProvider', () => {
 
     const model = provider.getModel();
 
-    expect(model.model).toBe('gemini-2.5-flash');
+    expect(model.model).toBe('gemini-flash-latest');
   });
 
   it('lança erro quando GEMINI_API_KEY não está configurado', async () => {

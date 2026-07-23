@@ -4,7 +4,10 @@ import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { LLMProvider } from './llm-provider.interface';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+// Alias "latest" em vez de uma versão fixa: modelos versionados do Gemini
+// são descontinuados periodicamente (ex.: gemini-2.5-flash parou de aceitar
+// novos usuários), e o alias sempre aponta para o flash atual.
+const DEFAULT_MODEL = 'gemini-flash-latest';
 // Determinístico: o agente decide qual tool chamar, não deve "criar" respostas.
 const TEMPERATURE = 0;
 
