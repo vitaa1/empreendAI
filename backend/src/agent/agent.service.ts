@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { SystemMessage } from '@langchain/core/messages';
 import { MessageRole } from '@prisma/client';
 // `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
 // backend compila como CJS — import estático quebra o build (TS1479).
@@ -14,6 +15,7 @@ import {
   extractText,
   toLangChainMessages,
 } from './conversations/message.mapper';
+import { buildSystemPrompt } from '../prompts/system-prompt';
 
 const GENERIC_ERROR_MESSAGE = 'Ocorreu um erro ao processar sua mensagem.';
 
@@ -62,8 +64,15 @@ export class AgentService {
       await import('@ai-sdk/langchain');
     const [humanMessage] = await toBaseMessages([lastMessage]);
     const graph = this.graphFactory.build(this.toolsProvider.build());
+    const systemMessage = new SystemMessage(buildSystemPrompt());
     const graphStream = graph.streamEvents(
-      { messages: [...toLangChainMessages(history), humanMessage] },
+      {
+        messages: [
+          systemMessage,
+          ...toLangChainMessages(history),
+          humanMessage,
+        ],
+      },
       { version: 'v2', configurable: { businessId } },
     );
 

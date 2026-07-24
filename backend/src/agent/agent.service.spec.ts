@@ -1,4 +1,5 @@
 import { BadRequestException, Logger } from '@nestjs/common';
+import { SystemMessage } from '@langchain/core/messages';
 import { MessageRole } from '@prisma/client';
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { ConversationsService } from './conversations/conversations.service';
@@ -146,9 +147,12 @@ describe('AgentService', () => {
     expect(toBaseMessages).toHaveBeenCalledWith([messages[0]]);
     expect(graphFactory.build).toHaveBeenCalledWith(['fake-tool']);
     expect(graphStreamEvents).toHaveBeenCalledWith(
-      { messages: ['fake-human-message'] },
+      { messages: [expect.any(SystemMessage), 'fake-human-message'] },
       { version: 'v2', configurable: { businessId: 'biz-1' } },
     );
+    const [{ messages: graphMessages }] = graphStreamEvents.mock.calls[0];
+    const systemMessage = graphMessages[0] as SystemMessage;
+    expect(systemMessage.content).toContain('microempreendedores');
     expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
   });
 
