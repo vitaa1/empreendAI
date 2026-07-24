@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface IndicatorsDto {
@@ -7,6 +7,15 @@ export interface IndicatorsDto {
   totalExpenses: number;
   profit: number;
   profitMargin: number;
+}
+
+export interface GoalProgressDto {
+  month: string;
+  targetRevenue: number;
+  grossRevenue: number;
+  progressPercentage: number;
+  remainingToTarget: number;
+  achieved: boolean;
 }
 
 function getMonthRangeUTC(month: string): { start: Date; end: Date } {
@@ -48,5 +57,30 @@ export class IndicatorsService {
     const profitMargin = grossRevenue > 0 ? (profit / grossRevenue) * 100 : 0;
 
     return { month, grossRevenue, totalExpenses, profit, profitMargin };
+  }
+
+  async calculateGoalProgress(
+    businessId: string,
+    month: string,
+    targetRevenue: number,
+  ): Promise<GoalProgressDto> {
+    if (targetRevenue <= 0) {
+      throw new BadRequestException('Meta de faturamento deve ser positiva');
+    }
+
+    const { grossRevenue } = await this.getIndicators(businessId, month);
+
+    const progressPercentage = (grossRevenue / targetRevenue) * 100;
+    const remainingToTarget = Math.max(targetRevenue - grossRevenue, 0);
+    const achieved = grossRevenue >= targetRevenue;
+
+    return {
+      month,
+      targetRevenue,
+      grossRevenue,
+      progressPercentage,
+      remainingToTarget,
+      achieved,
+    };
   }
 }

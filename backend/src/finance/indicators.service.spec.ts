@@ -81,4 +81,75 @@ describe('IndicatorsService', () => {
       '2026-03-01T00:00:00.000Z',
     );
   });
+
+  describe('calculateGoalProgress', () => {
+    const mockGrossRevenue = (total: string, revenue: string) => {
+      prisma.sale.aggregate.mockResolvedValue({
+        _sum: { total: new Prisma.Decimal(total) },
+      });
+      prisma.revenue.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal(revenue) },
+      });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    };
+
+    it('calcula o progresso parcial em relação à meta, reaproveitando getIndicators', async () => {
+      mockGrossRevenue('600', '0');
+
+      const result = await service.calculateGoalProgress(
+        BUSINESS_ID,
+        '2026-07',
+        1000,
+      );
+
+      expect(result).toEqual({
+        month: '2026-07',
+        targetRevenue: 1000,
+        grossRevenue: 600,
+        progressPercentage: 60,
+        remainingToTarget: 400,
+        achieved: false,
+      });
+    });
+
+    it('marca a meta como atingida quando o faturamento é igual ao alvo', async () => {
+      mockGrossRevenue('1000', '0');
+
+      const result = await service.calculateGoalProgress(
+        BUSINESS_ID,
+        '2026-07',
+        1000,
+      );
+
+      expect(result.achieved).toBe(true);
+      expect(result.progressPercentage).toBe(100);
+      expect(result.remainingToTarget).toBe(0);
+    });
+
+    it('limita remainingToTarget a 0 quando a meta é ultrapassada, mas mostra o percentual real', async () => {
+      mockGrossRevenue('1200', '0');
+
+      const result = await service.calculateGoalProgress(
+        BUSINESS_ID,
+        '2026-07',
+        1000,
+      );
+
+      expect(result.achieved).toBe(true);
+      expect(result.progressPercentage).toBe(120);
+      expect(result.remainingToTarget).toBe(0);
+    });
+
+    it('lança erro quando a meta informada é negativa', async () => {
+      await expect(
+        service.calculateGoalProgress(BUSINESS_ID, '2026-07', -100),
+      ).rejects.toThrow('Meta de faturamento deve ser positiva');
+    });
+
+    it('lança erro quando a meta informada é 0', async () => {
+      await expect(
+        service.calculateGoalProgress(BUSINESS_ID, '2026-07', 0),
+      ).rejects.toThrow('Meta de faturamento deve ser positiva');
+    });
+  });
 });

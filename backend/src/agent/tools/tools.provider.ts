@@ -13,6 +13,7 @@ import { createConsultarClientesTool } from './consultar-clientes.tool';
 import { createRegistrarVendaTool } from './registrar-venda.tool';
 import { createRegistrarDespesaTool } from './registrar-despesa.tool';
 import { createRegistrarReceitaTool } from './registrar-receita.tool';
+import { createCalcularMetaTool } from './calcular-meta.tool';
 
 @Injectable()
 export class ToolsProvider {
@@ -34,6 +35,7 @@ export class ToolsProvider {
       createRegistrarVendaTool(this.salesService),
       createRegistrarDespesaTool(this.expensesService),
       createRegistrarReceitaTool(this.revenuesService),
+      createCalcularMetaTool(this.indicatorsService),
     ];
   }
 }

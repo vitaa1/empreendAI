@@ -42,6 +42,28 @@ describe('createConsultarIndicadoresTool', () => {
     expect(indicatorsService.getIndicators).not.toHaveBeenCalled();
   });
 
+  it('rejeita mês em formato inválido (ex.: invertido ou fora do calendário)', async () => {
+    const indicatorsService = {
+      getIndicators: jest.fn(),
+    } as unknown as IndicatorsService;
+
+    const tool = createConsultarIndicadoresTool(indicatorsService);
+
+    await expect(
+      tool.invoke(
+        { mes: '07-2026' },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow();
+    await expect(
+      tool.invoke(
+        { mes: '2026-13' },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow();
+    expect(indicatorsService.getIndicators).not.toHaveBeenCalled();
+  });
+
   it('genericiza erro que não seja uma HttpException curada', async () => {
     const indicatorsService = {
       getIndicators: jest.fn().mockRejectedValue(new Error('conexão perdida')),

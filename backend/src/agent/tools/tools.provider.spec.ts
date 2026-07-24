@@ -27,6 +27,7 @@ describe('ToolsProvider', () => {
       'registrarVenda',
       'registrarDespesa',
       'registrarReceita',
+      'calcularMeta',
     ]);
   });
 });

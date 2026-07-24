@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { IndicatorsService } from '../../finance/indicators.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
 import { runToolSafely } from './tool-error-handler';
+import { monthSchema } from './month.schema';
 
 const schema = z.object({
-  mes: z.string().describe('Mês no formato YYYY-MM'),
+  mes: monthSchema,
 });
 
 export function createConsultarIndicadoresTool(
