@@ -119,6 +119,20 @@ describe('Agent chat (e2e)', () => {
     });
   });
 
+  it('aceita o campo "trigger" enviado pelo DefaultChatTransport real do Vercel AI SDK', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/agent/chat')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        id: randomUUID(),
+        trigger: 'submit-message',
+        messages: [
+          { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'oi' }] },
+        ],
+      })
+      .expect(200);
+  });
+
   it('rejeita conversa que pertence a outro negócio', async () => {
     const otherToken = await registerAndLogin(app, OTHER_EMAIL, OTHER_BUSINESS);
 

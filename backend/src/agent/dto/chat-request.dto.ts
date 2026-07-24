@@ -1,4 +1,4 @@
-import { ArrayMinSize, IsArray, IsUUID } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsOptional, IsUUID } from 'class-validator';
 // `ai` é um pacote ESM-only; importado aqui só como tipo (apagado na
 // compilação), então não sofre com a interop CJS/ESM em runtime.
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
@@ -21,4 +21,12 @@ export class ChatRequestDto {
   @IsArray()
   @ArrayMinSize(1)
   messages: UIMessage[];
+
+  // Não usado pela lógica (sempre olhamos só a última mensagem), mas precisa
+  // estar declarado para não ser rejeitado pelo ValidationPipe global
+  // (whitelist: true, forbidNonWhitelisted: true em main.ts) — é isso que o
+  // DefaultChatTransport real do Vercel AI SDK sempre envia.
+  @IsOptional()
+  @IsIn(['submit-message', 'regenerate-message'])
+  trigger?: string;
 }
