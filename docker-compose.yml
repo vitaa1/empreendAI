@@ -48,6 +48,11 @@ services:
       # ao implementar chamadas client-side na Fase 1/2, separar em duas variáveis
       # (uma interna para SSR, outra pública para o navegador) ou usar um proxy/rewrite.
       NEXT_PUBLIC_BACKEND_URL: http://backend:3333
+      # Consumida pelo browser (client-side, login/chat) — usa localhost porque
+      # o navegador roda no host, não dentro da rede Docker, mesmo com o
+      # frontend rodando em container; o backend expõe 3333 ao host (linha
+      # "ports" do serviço backend).
+      NEXT_PUBLIC_API_URL: http://localhost:3333
     ports:
       - '3000:3000'
     volumes:
