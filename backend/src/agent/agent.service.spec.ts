@@ -222,4 +222,36 @@ describe('AgentService', () => {
 
     loggerErrorSpy.mockRestore();
   });
+
+  it('desembrulha o output bruto do LangChain nos chunks de tool-output-available antes de repassar ao cliente', async () => {
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        {
+          type: 'tool-output-available',
+          toolCallId: 'call-1',
+          output: {
+            lc: 1,
+            type: 'constructor',
+            id: ['langchain_core', 'messages', 'ToolMessage'],
+            kwargs: {
+              status: 'success',
+              content: JSON.stringify({ total: 32.5, paymentType: 'PIX' }),
+            },
+          },
+        },
+      ]),
+    );
+
+    const service = buildService();
+    const messages = [buildUserMessage('vendi 5 coxinhas no pix')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+    const chunks = await readAllChunks(result);
+
+    expect(chunks).toContainEqual({
+      type: 'tool-output-available',
+      toolCallId: 'call-1',
+      output: { total: 32.5, paymentType: 'PIX' },
+    });
+  });
 });

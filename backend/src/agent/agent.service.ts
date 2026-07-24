@@ -16,6 +16,7 @@ import {
   toLangChainMessages,
 } from './conversations/message.mapper';
 import { buildSystemPrompt } from '../prompts/system-prompt';
+import { normalizeToolOutput } from './tool-output.mapper';
 
 const GENERIC_ERROR_MESSAGE = 'Ocorreu um erro ao processar sua mensagem.';
 
@@ -94,6 +95,13 @@ export class AgentService {
         transform: (chunk, controller) => {
           if (chunk.type === 'text-delta') {
             assistantText += chunk.delta;
+          }
+          if (chunk.type === 'tool-output-available') {
+            controller.enqueue({
+              ...chunk,
+              output: normalizeToolOutput(chunk.output),
+            });
+            return;
           }
           if (chunk.type === 'error') {
             hadError = true;
