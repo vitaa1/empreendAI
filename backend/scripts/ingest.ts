@@ -9,7 +9,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
-import { GeminiEmbeddingsProvider } from '../src/agent/embeddings/gemini-embeddings.provider';
+import { GeminiEmbeddingsProvider } from '../src/rag/embeddings/gemini-embeddings.provider';
 import { extractTitle, splitMarkdown } from '../src/rag/markdown-splitter';
 
 const KNOWLEDGE_DIR = path.join(__dirname, '..', 'knowledge');
