@@ -6,6 +6,7 @@ import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
 import { RevenuesService } from '../../finance/revenues.service';
+import { RagService } from '../../rag/rag.service';
 import { createConsultarIndicadoresTool } from './consultar-indicadores.tool';
 import { createConsultarVendasTool } from './consultar-vendas.tool';
 import { createConsultarProdutosTool } from './consultar-produtos.tool';
@@ -14,6 +15,7 @@ import { createRegistrarVendaTool } from './registrar-venda.tool';
 import { createRegistrarDespesaTool } from './registrar-despesa.tool';
 import { createRegistrarReceitaTool } from './registrar-receita.tool';
 import { createCalcularMetaTool } from './calcular-meta.tool';
+import { createBuscarConhecimentoTool } from './buscar-conhecimento.tool';
 
 @Injectable()
 export class ToolsProvider {
@@ -24,6 +26,7 @@ export class ToolsProvider {
     private readonly customersService: CustomersService,
     private readonly expensesService: ExpensesService,
     private readonly revenuesService: RevenuesService,
+    private readonly ragService: RagService,
   ) {}
 
   build(): StructuredToolInterface[] {
@@ -36,6 +39,7 @@ export class ToolsProvider {
       createRegistrarDespesaTool(this.expensesService),
       createRegistrarReceitaTool(this.revenuesService),
       createCalcularMetaTool(this.indicatorsService),
+      createBuscarConhecimentoTool(this.ragService),
     ];
   }
 }

@@ -4,6 +4,7 @@ import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
 import { RevenuesService } from '../../finance/revenues.service';
+import { RagService } from '../../rag/rag.service';
 import { ToolsProvider } from './tools.provider';
 
 describe('ToolsProvider', () => {
@@ -15,6 +16,7 @@ describe('ToolsProvider', () => {
       {} as CustomersService,
       {} as ExpensesService,
       {} as RevenuesService,
+      {} as RagService,
     );
 
     const tools = provider.build();
@@ -28,6 +30,7 @@ describe('ToolsProvider', () => {
       'registrarDespesa',
       'registrarReceita',
       'calcularMeta',
+      'buscarConhecimento',
     ]);
   });
 });
