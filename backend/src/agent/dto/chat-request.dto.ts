@@ -1,4 +1,10 @@
-import { ArrayMinSize, IsArray, IsIn, IsOptional, IsUUID } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 // `ai` é um pacote ESM-only; importado aqui só como tipo (apagado na
 // compilação), então não sofre com a interop CJS/ESM em runtime.
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };

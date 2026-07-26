@@ -52,17 +52,16 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm border border-rule bg-paper shadow-[0_12px_32px_-12px_rgba(30,43,36,0.25)]">
         <div className="border-b border-dashed border-rule px-6 pb-4 pt-6 text-center">
-          <p className="font-display text-xl font-medium tracking-tight">
-            empreendAI
-          </p>
-          <p className="mt-1 text-xs text-ink/60">
-            assistente financeiro do seu negócio
-          </p>
+          <p className="font-display text-xl font-medium tracking-tight">empreendAI</p>
+          <p className="mt-1 text-xs text-ink/60">assistente financeiro do seu negócio</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-6 py-6">
           <div className="space-y-1">
-            <label htmlFor="email" className="text-xs font-medium uppercase tracking-wide text-ink/70">
+            <label
+              htmlFor="email"
+              className="text-xs font-medium uppercase tracking-wide text-ink/70"
+            >
               E-mail
             </label>
             <input
@@ -77,7 +76,10 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="senha" className="text-xs font-medium uppercase tracking-wide text-ink/70">
+            <label
+              htmlFor="senha"
+              className="text-xs font-medium uppercase tracking-wide text-ink/70"
+            >
               Senha
             </label>
             <input
