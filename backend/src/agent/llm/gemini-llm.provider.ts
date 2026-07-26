@@ -13,17 +13,22 @@ const TEMPERATURE = 0;
 
 @Injectable()
 export class GeminiLlmProvider implements LLMProvider {
-  private readonly model: ChatGoogleGenerativeAI;
+  private model?: ChatGoogleGenerativeAI;
 
-  constructor(configService: ConfigService) {
-    this.model = new ChatGoogleGenerativeAI({
-      apiKey: configService.getOrThrow<string>('GEMINI_API_KEY'),
-      model: configService.get<string>('GEMINI_MODEL') ?? DEFAULT_MODEL,
+  constructor(private readonly configService: ConfigService) {}
+
+  // Lazy: GeminiLlmProvider é um provider comum do AgentModule (não só uma
+  // dependência interna da factory de LLM_PROVIDER), então o Nest sempre o
+  // instancia — inclusive em testes que sobrescrevem LLM_PROVIDER por um
+  // fake e nunca chamam getModel(). Resolver a API key no construtor
+  // quebraria a AppModule inteira em qualquer ambiente sem GEMINI_API_KEY
+  // (CI, por design, não tem uma chave real).
+  getModel(): BaseChatModel {
+    this.model ??= new ChatGoogleGenerativeAI({
+      apiKey: this.configService.getOrThrow<string>('GEMINI_API_KEY'),
+      model: this.configService.get<string>('GEMINI_MODEL') ?? DEFAULT_MODEL,
       temperature: TEMPERATURE,
     });
-  }
-
-  getModel(): BaseChatModel {
     return this.model;
   }
 }

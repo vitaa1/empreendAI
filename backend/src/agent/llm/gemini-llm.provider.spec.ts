@@ -46,7 +46,19 @@ describe('GeminiLlmProvider', () => {
     expect(model.model).toBe('gemini-flash-latest');
   });
 
-  it('lança erro quando GEMINI_API_KEY não está configurado', async () => {
-    await expect(buildProvider({})).rejects.toThrow('Missing config');
+  it('não lança erro na construção quando GEMINI_API_KEY não está configurado', async () => {
+    // A resolução do modelo é lazy (só em getModel()) — GeminiLlmProvider é
+    // registrado como provider comum do AgentModule, então o Nest o
+    // instancia sempre, mesmo em testes que nunca chamam o Gemini de
+    // verdade (ex.: e2e com LLM_PROVIDER sobrescrito). Se a validação da
+    // API key acontecesse no construtor, subir a AppModule em CI sem
+    // GEMINI_API_KEY quebraria toda a suíte, não só os testes do agente.
+    await expect(buildProvider({})).resolves.toBeInstanceOf(GeminiLlmProvider);
+  });
+
+  it('lança erro em getModel() quando GEMINI_API_KEY não está configurado', async () => {
+    const provider = await buildProvider({});
+
+    expect(() => provider.getModel()).toThrow('Missing config');
   });
 });
