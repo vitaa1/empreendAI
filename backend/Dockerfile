@@ -3,11 +3,13 @@ FROM node:22-alpine
 RUN apk add --no-cache openssl
 
 WORKDIR /app
+RUN chown node:node /app
+USER node
 
-COPY package*.json ./
+COPY --chown=node:node package*.json ./
 RUN npm install
 
-COPY . .
+COPY --chown=node:node . .
 
 RUN npx prisma generate
 

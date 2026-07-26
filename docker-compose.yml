@@ -20,6 +20,11 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
+    # Roda como o usuário do host (não root) para que arquivos gerados via
+    # bind mount (dist/, tsconfig.build.tsbuildinfo) fiquem com o dono
+    # correto no host — evita precisar de sudo pra limpar esses arquivos ao
+    # alternar entre rodar o backend via Docker e direto no host.
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET}
@@ -40,6 +45,7 @@ services:
     build:
       context: ./frontend
     restart: unless-stopped
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
     environment:
       # NEXT_PUBLIC_BACKEND_URL resolve para o backend dentro da rede Docker (server-side/SSR).
       # Atenção: variáveis NEXT_PUBLIC_* também são embutidas no bundle do cliente em build time —
