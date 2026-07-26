@@ -1,7 +1,29 @@
+import { ToolMessage } from '@langchain/core/messages';
 import { normalizeToolOutput } from './tool-output.mapper';
 
 describe('normalizeToolOutput', () => {
-  it('desembrulha o ToolMessage serializado do LangChain, retornando o objeto de negócio real', () => {
+  it('desembrulha uma instância real de ToolMessage (objeto vivo, não serializado)', () => {
+    // Este é o formato real de chunk.output em runtime: uma instância viva
+    // de ToolMessage, com "content" como propriedade direta — NÃO o
+    // { kwargs: { content } } que só existe quando a instância passa por
+    // JSON.stringify (via Serializable.toJSON(), disparado só na hora de
+    // escrever os bytes da resposta SSE). Testar só contra um objeto plano
+    // com essa forma já serializada mascarava o bug: a checagem original
+    // (record?.kwargs?.content) nunca batia com a instância viva, então a
+    // normalização nunca rodava de verdade, pra tool nenhuma.
+    const toolMessage = new ToolMessage({
+      content: JSON.stringify({ total: 32.5, paymentType: 'PIX' }),
+      tool_call_id: 'abc123',
+      name: 'registrarVenda',
+    });
+
+    expect(normalizeToolOutput(toolMessage)).toEqual({
+      total: 32.5,
+      paymentType: 'PIX',
+    });
+  });
+
+  it('desembrulha o ToolMessage já serializado (formato { kwargs: { content } }), como defesa contra mudança de versão da lib', () => {
     const rawLangChainToolMessage = {
       lc: 1,
       type: 'constructor',
