@@ -6,12 +6,19 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "services:up": "docker compose -f ../docker-compose.yml up -d db backend",
+    "services:stop": "docker compose -f ../docker-compose.yml stop backend db",
+    "services:down": "docker compose -f ../docker-compose.yml down",
+    "dev:services": "npm run services:up && npm run dev"
   },
   "dependencies": {
+    "@ai-sdk/react": "^4.0.38",
+    "ai": "^7.0.35",
     "next": "16.2.10",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

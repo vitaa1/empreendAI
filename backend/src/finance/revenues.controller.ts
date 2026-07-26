@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { JwtPayload } from '../auth/strategies/jwt.strategy';
+import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { CreateRevenueDto } from './dto/create-revenue.dto';
 import { ListRevenuesQueryDto } from './dto/list-revenues-query.dto';
 import { UpdateRevenueDto } from './dto/update-revenue.dto';

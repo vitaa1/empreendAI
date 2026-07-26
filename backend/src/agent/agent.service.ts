@@ -1,0 +1,134 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { SystemMessage } from '@langchain/core/messages';
+import { MessageRole } from '@prisma/client';
+// `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
+// backend compila como CJS — import estático quebra o build (TS1479).
+// Os tipos são apagados na compilação, então só as chamadas em runtime
+// (toBaseMessages/toUIMessageStream) precisam de import() dinâmico.
+import type { UIMessage, UIMessageChunk } from 'ai' with {
+  'resolution-mode': 'import',
+};
+import { AgentGraphFactory } from './graph/agent-graph.factory';
+import { ToolsProvider } from './tools/tools.provider';
+import { ConversationsService } from './conversations/conversations.service';
+import {
+  extractText,
+  toLangChainMessages,
+} from './conversations/message.mapper';
+import { buildSystemPrompt } from '../prompts/system-prompt';
+import { normalizeToolOutput } from './tool-output.mapper';
+
+const GENERIC_ERROR_MESSAGE = 'Ocorreu um erro ao processar sua mensagem.';
+
+@Injectable()
+export class AgentService {
+  private readonly logger = new Logger(AgentService.name);
+
+  constructor(
+    private readonly conversationsService: ConversationsService,
+    private readonly toolsProvider: ToolsProvider,
+    private readonly graphFactory: AgentGraphFactory,
+  ) {}
+
+  async streamChat(
+    businessId: string,
+    conversationId: string,
+    messages: UIMessage[],
+  ): Promise<ReadableStream<UIMessageChunk>> {
+    const lastMessage = messages[messages.length - 1];
+    if (
+      !lastMessage ||
+      lastMessage.role !== 'user' ||
+      !Array.isArray(lastMessage.parts)
+    ) {
+      throw new BadRequestException('A última mensagem deve ser do usuário');
+    }
+
+    await this.conversationsService.ensureConversation(
+      businessId,
+      conversationId,
+    );
+    const history = await this.conversationsService.loadHistory(
+      businessId,
+      conversationId,
+    );
+
+    const userText = extractText(lastMessage);
+    await this.conversationsService.appendMessage(
+      businessId,
+      conversationId,
+      MessageRole.USER,
+      userText,
+    );
+
+    const { toBaseMessages, toUIMessageStream } =
+      await import('@ai-sdk/langchain');
+    const [humanMessage] = await toBaseMessages([lastMessage]);
+    const graph = this.graphFactory.build(this.toolsProvider.build());
+    const systemMessage = new SystemMessage(buildSystemPrompt());
+    const graphStream = graph.streamEvents(
+      {
+        messages: [
+          systemMessage,
+          ...toLangChainMessages(history),
+          humanMessage,
+        ],
+      },
+      { version: 'v2', configurable: { businessId } },
+    );
+
+    const uiStream = toUIMessageStream(graphStream);
+
+    // Não usamos a opção `onFinal` do toUIMessageStream: a lib chama onFinal
+    // com o texto parcial mesmo quando o stream termina em erro (e chama de
+    // novo, com o mesmo texto, se o próprio onFinal lançar) — isso gravaria
+    // uma resposta truncada como se fosse completa, e arrisca duplicar a
+    // mensagem no banco. Em vez disso acumulamos o texto e o estado de erro
+    // nós mesmos a partir dos chunks já sanitizados, e só persistimos uma
+    // vez, no flush() do transform (roda exatamente uma vez, depois de todos
+    // os chunks — inclusive um eventual chunk de erro).
+    let assistantText = '';
+    let hadError = false;
+
+    return uiStream.pipeThrough(
+      new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform: (chunk, controller) => {
+          if (chunk.type === 'text-delta') {
+            assistantText += chunk.delta;
+          }
+          if (chunk.type === 'tool-output-available') {
+            controller.enqueue({
+              ...chunk,
+              output: normalizeToolOutput(chunk.output),
+            });
+            return;
+          }
+          if (chunk.type === 'error') {
+            hadError = true;
+            // errorText vem cru da lib (mensagem real da exceção — ex.: erro
+            // da API do Gemini com URL/versão/modelo). Loga o erro real e
+            // substitui o texto antes de sair pela rede.
+            this.logger.error(chunk.errorText);
+            controller.enqueue({
+              type: 'error',
+              errorText: GENERIC_ERROR_MESSAGE,
+            });
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+        flush: async () => {
+          if (hadError || !assistantText) {
+            return;
+          }
+          await this.conversationsService.appendMessage(
+            businessId,
+            conversationId,
+            MessageRole.ASSISTANT,
+            assistantText,
+          );
+        },
+      }),
+    );
+  }
+}

@@ -31,4 +31,11 @@ export class ListProductsQueryDto {
   @IsString()
   @MaxLength(255)
   category?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  stockBelow?: number;
 }

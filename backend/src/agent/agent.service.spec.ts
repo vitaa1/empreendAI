@@ -1,0 +1,257 @@
+import { BadRequestException, Logger } from '@nestjs/common';
+import { SystemMessage } from '@langchain/core/messages';
+import { MessageRole } from '@prisma/client';
+import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
+import { ConversationsService } from './conversations/conversations.service';
+import { ToolsProvider } from './tools/tools.provider';
+import { AgentGraphFactory } from './graph/agent-graph.factory';
+
+// `@ai-sdk/langchain` é ESM-only e o AgentService o carrega via import()
+// dinâmico (ver comentário em agent.service.ts). Mockar um módulo ESM
+// carregado dinamicamente exige `jest.unstable_mockModule` (a API estável
+// `jest.mock` não intercepta o import() real, só o require() do CJS).
+const toBaseMessages = jest.fn();
+const toUIMessageStream = jest.fn();
+
+jest.unstable_mockModule('@ai-sdk/langchain', () => ({
+  toBaseMessages,
+  toUIMessageStream,
+}));
+
+function streamOf(chunks: unknown[]): ReadableStream {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+}
+
+describe('AgentService', () => {
+  let AgentService: typeof import('./agent.service').AgentService;
+
+  beforeAll(async () => {
+    ({ AgentService } = await import('./agent.service'));
+  });
+
+  const buildUserMessage = (text: string): UIMessage =>
+    ({
+      id: 'msg-1',
+      role: 'user',
+      parts: [{ type: 'text', text }],
+    }) as UIMessage;
+
+  let conversationsService: jest.Mocked<
+    Pick<
+      ConversationsService,
+      'ensureConversation' | 'loadHistory' | 'appendMessage'
+    >
+  >;
+  let toolsProvider: jest.Mocked<Pick<ToolsProvider, 'build'>>;
+  let graphStreamEvents: jest.Mock;
+  let graphFactory: jest.Mocked<Pick<AgentGraphFactory, 'build'>>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    conversationsService = {
+      ensureConversation: jest.fn().mockResolvedValue(undefined),
+      loadHistory: jest.fn().mockResolvedValue([]),
+      appendMessage: jest.fn().mockResolvedValue(undefined),
+    };
+    toolsProvider = { build: jest.fn().mockReturnValue(['fake-tool']) };
+    graphStreamEvents = jest.fn().mockReturnValue('fake-graph-stream');
+    graphFactory = {
+      build: jest.fn().mockReturnValue({ streamEvents: graphStreamEvents }),
+    };
+
+    toBaseMessages.mockResolvedValue(['fake-human-message']);
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'Resposta ' },
+        { type: 'text-delta', id: 'run-1', delta: 'final' },
+        { type: 'text-end', id: 'run-1' },
+      ]),
+    );
+  });
+
+  const readAllChunks = async (stream: ReadableStream): Promise<unknown[]> => {
+    const reader = stream.getReader();
+    const chunks: unknown[] = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+    return chunks;
+  };
+
+  const buildService = () =>
+    new AgentService(
+      conversationsService as unknown as ConversationsService,
+      toolsProvider as unknown as ToolsProvider,
+      graphFactory as unknown as AgentGraphFactory,
+    );
+
+  it('lança BadRequestException quando a última mensagem não é do usuário', async () => {
+    const service = buildService();
+    const messages = [
+      {
+        id: 'm0',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'oi' }],
+      } as UIMessage,
+    ];
+
+    await expect(
+      service.streamChat('biz-1', 'conv-1', messages),
+    ).rejects.toThrow(BadRequestException);
+    expect(conversationsService.ensureConversation).not.toHaveBeenCalled();
+  });
+
+  it('lança BadRequestException quando a última mensagem não tem "parts" (shape inválido)', async () => {
+    const service = buildService();
+    const messages = [{ id: 'm0', role: 'user' } as unknown as UIMessage];
+
+    await expect(
+      service.streamChat('biz-1', 'conv-1', messages),
+    ).rejects.toThrow(BadRequestException);
+    expect(conversationsService.ensureConversation).not.toHaveBeenCalled();
+  });
+
+  it('garante a conversa, persiste a mensagem do usuário e invoca o grafo com o businessId isolado', async () => {
+    const service = buildService();
+    const messages = [buildUserMessage('quanto vendi esse mês?')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+    await readAllChunks(result);
+
+    expect(conversationsService.ensureConversation).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+    );
+    expect(conversationsService.loadHistory).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+    );
+    expect(conversationsService.appendMessage).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+      MessageRole.USER,
+      'quanto vendi esse mês?',
+    );
+
+    expect(toBaseMessages).toHaveBeenCalledWith([messages[0]]);
+    expect(graphFactory.build).toHaveBeenCalledWith(['fake-tool']);
+    expect(graphStreamEvents).toHaveBeenCalledWith(
+      { messages: [expect.any(SystemMessage), 'fake-human-message'] },
+      { version: 'v2', configurable: { businessId: 'biz-1' } },
+    );
+    const [{ messages: graphMessages }] = graphStreamEvents.mock.calls[0];
+    const systemMessage = graphMessages[0] as SystemMessage;
+    expect(systemMessage.content).toContain('microempreendedores');
+    expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
+  });
+
+  it('acumula o texto do stream e persiste a resposta do assistente só depois que o stream termina', async () => {
+    const service = buildService();
+    const messages = [buildUserMessage('oi')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+
+    // Antes do stream terminar de ser consumido, nada além da mensagem do
+    // usuário deve ter sido persistido — a resposta do assistente só é
+    // conhecida (e gravada) no fechamento do stream.
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(1);
+
+    await readAllChunks(result);
+
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(2);
+    expect(conversationsService.appendMessage).toHaveBeenNthCalledWith(
+      2,
+      'biz-1',
+      'conv-1',
+      MessageRole.ASSISTANT,
+      'Resposta final',
+    );
+  });
+
+  it('sanitiza o texto de erro antes de repassar ao cliente, loga o erro real e não persiste resposta truncada', async () => {
+    const loggerErrorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'Resposta parc' },
+        {
+          type: 'error',
+          errorText:
+            '[GoogleGenerativeAI Error]: 404 Not Found — detalhe interno do provedor',
+        },
+      ]),
+    );
+
+    const service = buildService();
+    const messages = [buildUserMessage('oi')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+    const chunks = await readAllChunks(result);
+
+    expect(chunks).toContainEqual({
+      type: 'error',
+      errorText: 'Ocorreu um erro ao processar sua mensagem.',
+    });
+    expect(loggerErrorSpy).toHaveBeenCalledWith(
+      '[GoogleGenerativeAI Error]: 404 Not Found — detalhe interno do provedor',
+    );
+
+    // Só a mensagem do usuário foi persistida — a resposta truncada
+    // ("Resposta parc") do assistente NÃO deve ser gravada como se fosse
+    // completa.
+    expect(conversationsService.appendMessage).toHaveBeenCalledTimes(1);
+    expect(conversationsService.appendMessage).toHaveBeenCalledWith(
+      'biz-1',
+      'conv-1',
+      MessageRole.USER,
+      'oi',
+    );
+
+    loggerErrorSpy.mockRestore();
+  });
+
+  it('desembrulha o output bruto do LangChain nos chunks de tool-output-available antes de repassar ao cliente', async () => {
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        {
+          type: 'tool-output-available',
+          toolCallId: 'call-1',
+          output: {
+            lc: 1,
+            type: 'constructor',
+            id: ['langchain_core', 'messages', 'ToolMessage'],
+            kwargs: {
+              status: 'success',
+              content: JSON.stringify({ total: 32.5, paymentType: 'PIX' }),
+            },
+          },
+        },
+      ]),
+    );
+
+    const service = buildService();
+    const messages = [buildUserMessage('vendi 5 coxinhas no pix')];
+
+    const result = await service.streamChat('biz-1', 'conv-1', messages);
+    const chunks = await readAllChunks(result);
+
+    expect(chunks).toContainEqual({
+      type: 'tool-output-available',
+      toolCallId: 'call-1',
+      output: { total: 32.5, paymentType: 'PIX' },
+    });
+  });
+});

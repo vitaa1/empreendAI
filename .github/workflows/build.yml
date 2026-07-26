@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
 
 jobs:
   backend-build:
@@ -35,6 +35,11 @@ jobs:
   frontend-build:
     name: Frontend build
     runs-on: ubuntu-latest
+    # NEXT_PUBLIC_* é inlined em build time pelo Next.js — o valor real do
+    # ambiente de execução (docker-compose.yml) não importa aqui, só precisa
+    # de algo definido pra "next build" não quebrar ao pré-renderizar /chat.
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:3333
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
