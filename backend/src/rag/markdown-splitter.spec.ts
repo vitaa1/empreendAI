@@ -1,4 +1,18 @@
-import { splitMarkdown } from './markdown-splitter';
+import { extractTitle, splitMarkdown } from './markdown-splitter';
+
+describe('extractTitle', () => {
+  it('extrai o título de nível 1 do documento', () => {
+    expect(extractTitle('# Título do Documento\n\nTexto.')).toBe(
+      'Título do Documento',
+    );
+  });
+
+  it('lança erro quando não há título de nível 1', () => {
+    expect(() => extractTitle('## Só uma seção\n\nConteúdo.')).toThrow(
+      'Documento sem título de nível 1 (#)',
+    );
+  });
+});
 
 describe('splitMarkdown', () => {
   it('gera um chunk por seção quando cada seção é curta', () => {

@@ -68,11 +68,23 @@ function packParagraphs(content: string, maxLength: number): string[] {
   return chunks;
 }
 
-export function splitMarkdown(markdown: string): MarkdownChunk[] {
+function matchTitle(markdown: string): RegExpExecArray {
   const titleMatch = /^#\s+(.+)$/m.exec(markdown);
   if (!titleMatch) {
     throw new Error('Documento sem título de nível 1 (#)');
   }
+  return titleMatch;
+}
+
+// Exportado à parte (não só usado internamente por splitMarkdown) porque o
+// script de ingestão precisa do título do documento uma vez por arquivo,
+// para popular a coluna "title".
+export function extractTitle(markdown: string): string {
+  return matchTitle(markdown)[1].trim();
+}
+
+export function splitMarkdown(markdown: string): MarkdownChunk[] {
+  const titleMatch = matchTitle(markdown);
   const docTitle = titleMatch[1].trim();
   const body = markdown.slice(titleMatch.index + titleMatch[0].length);
 
