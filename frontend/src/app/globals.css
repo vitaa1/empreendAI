@@ -1,9 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  /* papel pautado de livro-caixa */
   --paper: #f3f0e6;
-  --rule: #b9c9be;
+  --rule: #8fa596;
   --ink: #1e2b24;
   --credito: #1b7a4d;
   --debito: #a6342a;
@@ -23,12 +22,5 @@
 
 body {
   background-color: var(--paper);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent,
-    transparent 27px,
-    var(--rule) 27px,
-    var(--rule) 28px
-  );
   color: var(--ink);
 }

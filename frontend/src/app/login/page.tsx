@@ -50,7 +50,7 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm border border-rule bg-paper shadow-[0_1px_0_var(--rule)]">
+      <div className="w-full max-w-sm border border-rule bg-paper shadow-[0_12px_32px_-12px_rgba(30,43,36,0.25)]">
         <div className="border-b border-dashed border-rule px-6 pb-4 pt-6 text-center">
           <p className="font-display text-xl font-medium tracking-tight">
             empreendAI
@@ -101,7 +101,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={carregando}
-              className="rotate-[-2deg] border-2 border-ink px-6 py-2 font-display text-sm font-bold uppercase tracking-widest text-ink transition-transform duration-150 hover:rotate-0 focus-visible:rotate-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-credito disabled:opacity-50"
+              className="cursor-pointer rotate-[-2deg] border-2 border-ink px-6 py-2 font-display text-sm font-bold uppercase tracking-widest text-ink transition-transform duration-150 hover:rotate-0 focus-visible:rotate-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-credito disabled:cursor-not-allowed disabled:opacity-50"
             >
               {carregando ? 'Entrando…' : 'Entrar'}
             </button>

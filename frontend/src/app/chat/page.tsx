@@ -99,53 +99,69 @@ export default function ChatPage() {
           <button
             type="button"
             onClick={handleLogout}
-            className="text-xs uppercase tracking-wide text-ink/50 hover:text-ink"
+            className="cursor-pointer border-2 border-ink px-3 py-1 font-display text-xs font-bold uppercase tracking-wide"
           >
             Sair
           </button>
         </div>
       </header>
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
+      <div className="flex-1 overflow-y-auto px-6 py-6">
         {messages.length === 0 && (
           <p className="text-sm text-ink/50">
             Pergunte sobre suas vendas ou registre uma venda, despesa ou receita — eu cuido do
             resto.
           </p>
         )}
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={message.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
-          >
+        {messages.map((message, index) => {
+          // Cada troca do usuário abre um turno novo (espaço maior acima —
+          // proximidade). A resposta do assistente que segue fica colada
+          // (espaço curto), lida como parte do mesmo turno.
+          const topGap = index === 0 ? '' : message.role === 'user' ? 'mt-6' : 'mt-2';
+          return (
             <div
-              className={
-                message.role === 'user'
-                  ? 'max-w-[75%] bg-ink px-4 py-2 text-paper'
-                  : 'max-w-[75%] space-y-2'
-              }
+              key={message.id}
+              className={`flex ${topGap} ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
-              {message.parts.map((part, index) => {
-                if (part.type === 'text') {
-                  return (
-                    <div
-                      key={index}
-                      className="space-y-2 text-sm leading-relaxed [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
-                    >
-                      <ReactMarkdown>{part.text}</ReactMarkdown>
-                    </div>
-                  );
+              <div
+                className={
+                  message.role === 'user'
+                    ? 'max-w-[75%] bg-ink px-4 py-2 text-paper'
+                    : 'max-w-[75%] space-y-2 border-2 border-rule bg-white/40 px-4 py-3'
                 }
-                if (isDynamicToolUIPart(part)) {
-                  return <StampBadge key={index} part={part} />;
-                }
-                return null;
-              })}
+              >
+                {message.parts.map((part, partIndex) => {
+                  if (part.type === 'text') {
+                    return (
+                      <div
+                        key={partIndex}
+                        className="space-y-2 text-sm leading-relaxed [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                      >
+                        <ReactMarkdown>{part.text}</ReactMarkdown>
+                      </div>
+                    );
+                  }
+                  if (isDynamicToolUIPart(part)) {
+                    // O carimbo é inline-flex (largura no tamanho do
+                    // conteúdo); um wrapper de bloco garante que dois
+                    // carimbos no mesmo turno empilhem em vez de colar lado
+                    // a lado na mesma linha.
+                    return (
+                      <div key={partIndex}>
+                        <StampBadge part={part} />
+                      </div>
+                    );
+                  }
+                  return null;
+                })}
+              </div>
             </div>
-          </div>
-        ))}
-        {isBusy && <p className="text-xs text-ink/40">respondendo…</p>}
-        {error && <p className="text-sm text-debito">Não foi possível processar sua mensagem.</p>}
+          );
+        })}
+        {isBusy && <p className="mt-2 text-xs text-ink/40">respondendo…</p>}
+        {error && (
+          <p className="mt-2 text-sm text-debito">Não foi possível processar sua mensagem.</p>
+        )}
         <div ref={bottomRef} />
       </div>
 
@@ -163,7 +179,7 @@ export default function ChatPage() {
         <button
           type="submit"
           disabled={isBusy || !input.trim()}
-          className="border-2 border-ink px-4 py-2 font-display text-sm font-bold uppercase tracking-wide disabled:opacity-40"
+          className="cursor-pointer border-2 border-ink px-4 py-2 font-display text-sm font-bold uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-40"
         >
           Enviar
         </button>
