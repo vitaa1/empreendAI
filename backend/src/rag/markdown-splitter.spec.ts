@@ -103,4 +103,21 @@ describe('splitMarkdown', () => {
       'Documento sem título de nível 1 (#)',
     );
   });
+
+  it('devolve lista vazia quando o documento só tem título, sem nenhuma seção com conteúdo', () => {
+    // Comportamento documentado: o script de ingestão (scripts/ingest.ts)
+    // trata 0 chunks como erro de corpus e lança — este teste só fixa o
+    // que splitMarkdown devolve nesse caso, não o que o ingest faz com isso.
+    expect(splitMarkdown('# Só o título\n\n')).toEqual([]);
+  });
+
+  it('não corta um único parágrafo maior que o limite da seção (vira um chunk sozinho, acima do limite)', () => {
+    const paragrafoUnicoGigante = 'Frase de teste repetida. '.repeat(120); // ~3000 chars, sem quebra de parágrafo
+    const markdown = `# Doc\n\n## Seção\n\n${paragrafoUnicoGigante}`;
+
+    const chunks = splitMarkdown(markdown);
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].chunk).toContain(paragrafoUnicoGigante.trim());
+  });
 });

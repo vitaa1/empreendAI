@@ -21,6 +21,16 @@ function extractRawContent(output: unknown): unknown {
   return (output as { kwargs?: { content?: unknown } }).kwargs?.content;
 }
 
+// O tipo de "content" do LangChain é `string | MessageContentComplex[]` — em
+// tese não é sempre string. Na prática, TODA tool deste projeto retorna um
+// objeto plano (nunca texto/blocos complexos), e o helper tool() do
+// LangChain sempre serializa esse retorno via JSON.stringify antes de virar
+// o "content" do ToolMessage — então essa premissa se sustenta hoje. Se uma
+// tool futura devolver algo que não passe por esse serializador (ex.: um
+// array de content blocks), o `typeof content !== 'string'` abaixo cai no
+// fallback silencioso (devolve o ToolMessage cru) — o que reintroduziria o
+// bug corrigido aqui. Se isso acontecer, o sintoma será o mesmo desta vez:
+// carimbo mostrando o wire format do LangChain no frontend.
 export function normalizeToolOutput(output: unknown): unknown {
   const content = extractRawContent(output);
   if (typeof content !== 'string') {

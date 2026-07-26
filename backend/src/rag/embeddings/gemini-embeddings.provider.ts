@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmbeddingsProvider } from './embeddings-provider.interface';
 
@@ -35,6 +35,8 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 @Injectable()
 export class GeminiEmbeddingsProvider implements EmbeddingsProvider {
+  private readonly logger = new Logger(GeminiEmbeddingsProvider.name);
+
   constructor(private readonly configService: ConfigService) {}
 
   embedDocuments(texts: string[]): Promise<number[][]> {
@@ -89,6 +91,15 @@ export class GeminiEmbeddingsProvider implements EmbeddingsProvider {
     );
 
     if (!response.ok) {
+      // O corpo costuma trazer a causa real (quota excedida, modelo
+      // inválido, etc.) — logar aqui é o que teria poupado tempo de debug
+      // de rate limit durante o desenvolvimento desta feature. A key
+      // (só na URL) nunca aparece no corpo da resposta, então é seguro
+      // logar por inteiro.
+      const errorBody = await response.text();
+      this.logger.error(
+        `Falha ao gerar embeddings (HTTP ${response.status}): ${errorBody}`,
+      );
       throw new Error(`Falha ao gerar embeddings (HTTP ${response.status})`);
     }
 

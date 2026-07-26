@@ -58,8 +58,11 @@ export class RagService {
       LIMIT ${MAX_RESULTS}
     `;
 
+    // Nunca logar "pergunta" em texto pleno — o usuário pode colar dado
+    // financeiro/pessoal do próprio negócio no campo de busca, e isso
+    // acumularia em log estruturado de longo prazo.
     this.logger.log(
-      `businessId=${businessId} pergunta="${pergunta}" resultados=${rows.length}`,
+      `businessId=${businessId} tamanhoPergunta=${pergunta.length} resultados=${rows.length}`,
     );
 
     return rows.map((row) => ({

@@ -108,7 +108,11 @@ describe('GeminiEmbeddingsProvider', () => {
   });
 
   it('lança erro quando a API responde com status de erro', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 429 });
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      text: async () => 'Quota exceeded',
+    });
     const provider = await buildProvider({ GEMINI_API_KEY: 'fake-key' });
 
     await expect(provider.embedQuery('pergunta')).rejects.toThrow(/429/);

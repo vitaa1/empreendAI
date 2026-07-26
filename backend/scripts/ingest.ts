@@ -29,6 +29,13 @@ async function ingestDocument(
 ): Promise<number> {
   const title = extractTitle(markdown);
   const chunks = splitMarkdown(markdown);
+  // Documento sem nenhuma seção com conteúdo é sempre um bug do corpus
+  // (título sem "##" nenhum, ou seções vazias) — nunca um caso válido.
+  // Sem essa checagem, o script apagaria os chunks antigos desse docSlug
+  // e não inseriria nada no lugar, silenciosamente.
+  if (chunks.length === 0) {
+    throw new Error(`"${docSlug}" gerou 0 chunks — documento sem conteúdo?`);
+  }
   const embeddings = await embeddingsProvider.embedDocuments(
     chunks.map((c) => c.chunk),
   );
