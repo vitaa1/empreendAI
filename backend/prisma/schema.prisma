@@ -140,3 +140,35 @@ model Message {
 
   @@index([conversationId, createdAt])
 }
+
+// ---- RAG (pgvector) ----
+
+// Base de conhecimento PÚBLICA e GLOBAL — sem businessId por design, não por
+// esquecimento. Conteúdo idêntico para todos os negócios (guias de MEI,
+// impostos, gestão), sem PII, escrito exclusivamente pelo script de
+// ingestão (`npm run ingest`) a partir de backend/knowledge/*.md. Nenhum
+// Service escreve aqui em runtime, nenhum endpoint expõe escrita — é a
+// única tabela do projeto que foge da regra "toda query filtrada por
+// businessId" do CLAUDE.md, e é uma exceção consciente e documentada.
+// Se algum dia existir conteúdo POR TENANT (ex.: upload de nota fiscal na
+// Fase 4), ele vai para um model SEPARADO com businessId — nunca aqui,
+// para não transformar esta tabela num vazamento cross-tenant silencioso.
+//
+// `embedding` é `Unsupported("vector(768)")`: o Prisma Client não gera
+// create/update para esse campo (não é representável em TS) — escrita é
+// sempre via $executeRaw. 768 dims (não os 3072 nativos do
+// gemini-embedding-001) porque o índice HNSW do pgvector rejeita colunas
+// vector com mais de 2000 dimensões.
+model KnowledgeChunk {
+  id         String                    @id @default(uuid())
+  docSlug    String
+  title      String
+  source     String
+  sourceUrl  String
+  chunk      String
+  chunkIndex Int
+  embedding  Unsupported("vector(768)")
+  createdAt  DateTime                  @default(now())
+
+  @@index([docSlug])
+}
