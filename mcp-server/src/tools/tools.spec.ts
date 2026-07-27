@@ -28,8 +28,10 @@ describe('tools do servidor MCP', () => {
   let fakeBrasilApi: ReturnType<typeof createFakeBrasilApi>;
   let client: Client;
   let closeAll: () => Promise<void>;
+  let errorLogSpy: ReturnType<typeof jest.spyOn>;
 
   beforeEach(async () => {
+    errorLogSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     fakeBrasilApi = createFakeBrasilApi();
     const server = createServer(fakeBrasilApi as unknown as BrasilApiClient);
     const [clientTransport, serverTransport] =
@@ -45,7 +47,10 @@ describe('tools do servidor MCP', () => {
     };
   });
 
-  afterEach(() => closeAll());
+  afterEach(async () => {
+    await closeAll();
+    jest.restoreAllMocks();
+  });
 
   it('lista consulta_cep e consulta_cnpj no catálogo', async () => {
     const { tools } = await client.listTools();
@@ -109,6 +114,11 @@ describe('tools do servidor MCP', () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain('CEP inválido');
+      // A falha deixa rastro server-side (linha JSON) — sem isso, um erro
+      // real seria invisível em docker logs.
+      expect(errorLogSpy).toHaveBeenCalledWith(
+        expect.stringContaining('consulta_cep'),
+      );
     });
   });
 

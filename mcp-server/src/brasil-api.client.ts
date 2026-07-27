@@ -114,6 +114,12 @@ export class BrasilApiClient {
     if (!response.ok) {
       throw new Error(`BrasilAPI indisponível (HTTP ${response.status})`);
     }
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      // 200 com corpo não-JSON (ex.: página de erro de um proxy) — sem este
+      // guarda, o SyntaxError cru vazaria pro LLM via errorResult.
+      throw new Error('BrasilAPI indisponível (resposta inválida)');
+    }
   }
 }

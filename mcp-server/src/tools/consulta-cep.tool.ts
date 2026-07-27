@@ -35,7 +35,7 @@ export function registerConsultaCepTool(
         }
         return jsonResult({ encontrado: true, endereco });
       } catch (error) {
-        return errorResult(error);
+        return errorResult('consulta_cep', error);
       }
     },
   );

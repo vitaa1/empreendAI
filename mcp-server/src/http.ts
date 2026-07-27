@@ -1,5 +1,6 @@
 import express from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { logError } from './logger.js';
 import { createServer } from './server.js';
 
 // Hosts que o servidor aceita no header Host (proteção de DNS rebinding do
@@ -38,12 +39,18 @@ export function createApp(options: HttpOptions = {}): express.Express {
         allowedHosts,
       });
       res.on('close', () => {
-        void transport.close();
-        void server.close();
+        // .catch obrigatório: uma rejeição aqui (cenário provável quando o
+        // cliente desconecta no meio do request) viraria unhandled rejection
+        // e derrubaria o processo inteiro.
+        transport.close().catch(() => undefined);
+        server.close().catch(() => undefined);
       });
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
-    })().catch(() => {
+    })().catch((error: unknown) => {
+      logError('Erro no handler /mcp', {
+        erro: error instanceof Error ? error.message : String(error),
+      });
       if (!res.headersSent) {
         res.status(500).json({ error: 'Erro interno do servidor MCP' });
       }

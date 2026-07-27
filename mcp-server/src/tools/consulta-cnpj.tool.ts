@@ -31,7 +31,7 @@ export function registerConsultaCnpjTool(
         }
         return jsonResult({ encontrado: true, empresa });
       } catch (error) {
-        return errorResult(error);
+        return errorResult('consulta_cnpj', error);
       }
     },
   );

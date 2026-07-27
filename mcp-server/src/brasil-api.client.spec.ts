@@ -99,6 +99,20 @@ describe('BrasilApiClient', () => {
       );
     });
 
+    it('lança erro de indisponibilidade quando a API responde 200 com corpo não-JSON', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token < in JSON');
+        },
+      } as unknown as Response);
+
+      await expect(client.lookupCep('01310100')).rejects.toThrow(
+        'BrasilAPI indisponível',
+      );
+    });
+
     it('lança erro de indisponibilidade quando o fetch rejeita (timeout/rede)', async () => {
       fetchMock.mockRejectedValue(new Error('The operation was aborted'));
 
