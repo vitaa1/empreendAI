@@ -295,15 +295,17 @@ tool(
 
 ## 7. MCP (Model Context Protocol)
 
-Um **servidor MCP separado** expõe ferramentas "de infraestrutura" que fazem sentido serem reutilizáveis fora do app. MVP com 2–3:
+Um **servidor MCP separado** expõe ferramentas "de infraestrutura" que fazem sentido serem reutilizáveis fora do app. Implementado na Fase 3 com 2:
 
-- `query_postgres` — consulta **read-only** ao banco (com allowlist de tabelas/views).
 - `consulta_cep` / `consulta_cnpj` — via BrasilAPI.
-- `calculadora_financeira` — juros, margem, projeção (função pura, sem rede).
+
+Cortes decididos na Fase 3: `query_postgres` foi **rejeitada** (SQL gerado por LLM fura o isolamento multi-tenant, e allowlist de tabela não impede ler linha de outro negócio) e `calculadora_financeira` foi **cortada** (`calcularMeta` já cobre localmente).
 
 O agente decide chamar tools MCP como qualquer outra tool. A diferença é arquitetural: MCP roda como processo/serviço próprio e é plugável em outros clientes (ex.: Claude Desktop). Isso demonstra o conceito sem inflar o backend.
 
-`[Fase 3]` cotação (AwesomeAPI), clima, feriados (BrasilAPI), IBGE.
+**Fronteira de confiança (decisão consciente da Fase 3):** o mcp-server **não tem autenticação** — as mitigações são a porta publicada só em loopback no host, a proteção de DNS rebinding com allowlist de hosts e o fato de o servidor só expor consultas públicas (CEP/CNPJ), sem dado de negócio. `MCP_SERVER_URL` é tratada como **confiável por construção** (aponta só para o mcp-server first-party do próprio compose): o catálogo remoto — nomes e descrições de tools — entra no contexto do LLM, então apontar essa env para um servidor de terceiros seria vetor de tool poisoning. O guard de colisão no `ToolsProvider` garante que uma tool remota nunca sombreia uma tool local. **Se a Fase 4 adicionar tools MCP que leem/escrevem dados de negócio, autenticação (shared secret) passa a ser obrigatória antes.**
+
+`[Fase 4+]` cotação (AwesomeAPI), clima, feriados (BrasilAPI), IBGE.
 
 ---
 

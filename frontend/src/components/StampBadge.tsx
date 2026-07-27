@@ -47,7 +47,9 @@ export function StampBadge({ part }: { part: DynamicToolUIPart }) {
   const isPending = part.state !== 'output-available' && part.state !== 'output-error';
   const known = TOOL_LABELS[part.toolName];
   const variant = isError ? 'debito' : (known?.variant ?? 'neutro');
-  const label = isError ? 'ERRO NA AÇÃO' : (known?.label ?? part.toolName);
+  // Fallback genérico, nunca part.toolName: nome técnico de tool (local ou
+  // vinda do catálogo MCP) não deve vazar cru na UI.
+  const label = isError ? 'ERRO NA AÇÃO' : (known?.label ?? 'AÇÃO EXECUTADA');
   const detail = !isError && !isPending ? extractDetail(part.toolName, part.output) : null;
 
   return (
