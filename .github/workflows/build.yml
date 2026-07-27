@@ -69,7 +69,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: mcp-server
+          # Contexto na raiz: o Dockerfile instala com o lockfile da raiz.
+          context: .
+          file: mcp-server/Dockerfile
           push: false
 
   docker-backend:
@@ -80,7 +82,8 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: backend
+          context: .
+          file: backend/Dockerfile
           push: false
 
   docker-frontend:

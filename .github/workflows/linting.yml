@@ -17,7 +17,7 @@ env:
   NODE_VERSION: '22'
 
 jobs:
-  prettier-backend:
+  prettier-node:
     name: Prettier (${{ matrix.workspace }})
     runs-on: ubuntu-latest
     strategy:
@@ -48,7 +48,7 @@ jobs:
       - run: npm ci
       - run: npx prettier --check "frontend/**/*.{ts,tsx,js,mjs,json}" --ignore-path .gitignore
 
-  eslint-backend:
+  eslint-node:
     name: ESLint (${{ matrix.workspace }})
     runs-on: ubuntu-latest
     strategy:

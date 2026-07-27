@@ -1,0 +1,11 @@
+# Governa os builds com contexto na RAIZ (backend/Dockerfile e
+# mcp-server/Dockerfile via docker-compose.yml e CI). Precisa cobrir o que
+# os .dockerignore por workspace cobriam — em especial .env, que nunca pode
+# entrar em imagem.
+**/node_modules
+**/dist
+**/coverage
+**/.next
+**/.env
+**/.env.*
+.git
