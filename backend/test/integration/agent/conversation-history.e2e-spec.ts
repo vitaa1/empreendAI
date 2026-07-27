@@ -8,6 +8,8 @@ import { registerAndLogin } from '../support/auth-helper';
 
 const BUSINESS_A = 'E2E Histórico A';
 const BUSINESS_B = 'E2E Histórico B';
+const EMAIL_A = 'e2e-historico-a@empreendai.com';
+const EMAIL_B = 'e2e-historico-b@empreendai.com';
 
 interface UIMessageResponse {
   id: string;
@@ -25,16 +27,8 @@ describe('Histórico da conversa (e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    tokenA = await registerAndLogin(
-      app,
-      'e2e-historico-a@empreendai.com',
-      BUSINESS_A,
-    );
-    tokenB = await registerAndLogin(
-      app,
-      'e2e-historico-b@empreendai.com',
-      BUSINESS_B,
-    );
+    tokenA = await registerAndLogin(app, EMAIL_A, BUSINESS_A);
+    tokenB = await registerAndLogin(app, EMAIL_B, BUSINESS_B);
 
     const business = await prisma.business.findFirstOrThrow({
       where: { name: BUSINESS_A },
@@ -69,11 +63,14 @@ describe('Histórico da conversa (e2e)', () => {
     await prisma.conversation.deleteMany({
       where: { business: { name: { in: [BUSINESS_A, BUSINESS_B] } } },
     });
-    await prisma.user.deleteMany({
-      where: { business: { name: { in: [BUSINESS_A, BUSINESS_B] } } },
-    });
+    // Business antes de User: Business.ownerId referencia User, então a
+    // ordem inversa viola a FK. O filtro do User é por e-mail porque o
+    // negócio já não existe para relacionar.
     await prisma.business.deleteMany({
       where: { name: { in: [BUSINESS_A, BUSINESS_B] } },
+    });
+    await prisma.user.deleteMany({
+      where: { email: { in: [EMAIL_A, EMAIL_B] } },
     });
     await app.close();
   });
