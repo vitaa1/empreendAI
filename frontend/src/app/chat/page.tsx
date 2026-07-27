@@ -57,6 +57,21 @@ export default function ChatPage() {
     };
   }, [router]);
 
+  // Trocar de conversa é responsabilidade daqui, não do chat: só este
+  // componente controla a `key` que força a remontagem. Quando o chat
+  // tentava resolver sozinho (router.refresh), nada acontecia — refresh
+  // invalida cache de servidor e não reinicia Client Component, então a
+  // tela seguia presa no id velho e todo envio continuava falhando.
+  function handleConversationReset() {
+    setConversation({ id: startConversation(), messages: [] });
+  }
+
+  function handleSessionExpired() {
+    clearToken();
+    clearConversationId();
+    router.replace('/login');
+  }
+
   if (!conversation) {
     return (
       <main className="flex min-h-screen items-center justify-center">
@@ -65,13 +80,15 @@ export default function ChatPage() {
     );
   }
 
-  // key força uma montagem limpa quando a conversa troca (ex.: 403 tratado
-  // acima) — o useChat guarda o id internamente e não o revalida sozinho.
+  // key força uma montagem limpa sempre que a conversa troca — o useChat
+  // guarda o id internamente e não o revalida sozinho.
   return (
     <ChatConversation
       key={conversation.id}
       conversationId={conversation.id}
       initialMessages={conversation.messages}
+      onConversationReset={handleConversationReset}
+      onSessionExpired={handleSessionExpired}
     />
   );
 }

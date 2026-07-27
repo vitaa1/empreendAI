@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { ProductsService } from '../products/products.service';
+import { PaginatedResult } from '../common/pagination.interface';
+import { ProductDto, ProductsService } from '../products/products.service';
 import { IndicatorsService } from '../finance/indicators.service';
 import { SuggestionType } from './enums/suggestion-type.enum';
 import { SuggestionDto } from './dto/suggestion.dto';
@@ -52,10 +53,11 @@ export class SuggestionsService {
     return suggestions;
   }
 
-  private buildLowStockSuggestion(lowStock: {
-    items: { name: string }[];
-    total: number;
-  }): SuggestionDto {
+  // Tipo real do ProductsService.findAll (não um formato estrutural solto):
+  // se o contrato mudar, o TypeScript aponta aqui.
+  private buildLowStockSuggestion(
+    lowStock: PaginatedResult<ProductDto>,
+  ): SuggestionDto {
     const nomes = lowStock.items.map((product) => product.name).join(', ');
     const restantes = lowStock.total - lowStock.items.length;
     const description =

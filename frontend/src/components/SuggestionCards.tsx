@@ -13,6 +13,8 @@ export function SuggestionCards({ suggestions, onSelect }: SuggestionCardsProps)
   return (
     <div className="flex flex-wrap gap-3 px-6 pb-2">
       {suggestions.map((suggestion) => (
+        // key pelo tipo: o SuggestionsService emite no máximo um card por
+        // tipo de sugestão — não trocar por índice.
         <button
           key={suggestion.type}
           type="button"

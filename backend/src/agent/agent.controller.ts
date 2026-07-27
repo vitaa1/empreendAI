@@ -9,6 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+// ESM-only: só como tipo (apagado na compilação), mesmo padrão do mapper.
+import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
@@ -33,7 +35,7 @@ export class AgentController {
   async getConversationMessages(
     @CurrentUser() user: JwtPayload,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-  ) {
+  ): Promise<UIMessage[]> {
     const messages = await this.conversationsService.getMessages(
       user.businessId,
       id,

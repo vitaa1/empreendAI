@@ -280,15 +280,12 @@ Conjunto MVP:
 Exemplo de assinatura (TypeScript / LangChain):
 
 ```ts
-tool(
-  async ({ mes }, config) => financeService.indicadores(config.businessId, mes),
-  {
-    name: "consultarIndicadores",
-    description:
-      "Retorna faturamento, despesas, lucro e margem de um mês. Use quando o usuário perguntar sobre desempenho, lucro ou metas.",
-    schema: z.object({ mes: z.string().describe("YYYY-MM") }),
-  },
-);
+tool(async ({ mes }, config) => financeService.indicadores(config.businessId, mes), {
+  name: 'consultarIndicadores',
+  description:
+    'Retorna faturamento, despesas, lucro e margem de um mês. Use quando o usuário perguntar sobre desempenho, lucro ou metas.',
+  schema: z.object({ mes: z.string().describe('YYYY-MM') }),
+});
 ```
 
 ---
@@ -404,6 +401,7 @@ Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa,
 - **Observabilidade do agente** — gravar `Message.toolCalls` (`{ tool, args, resultSummary, latencyMs }` por turno) e logar a latência do LLM; a coluna existe desde a Fase 2, mas nada escreve nela.
 - **Filtro de exceção global + exceções customizadas** — hoje só o caminho do stream do agente loga erros; exceções inesperadas viram 500 sem log estruturado.
 - **Endurecer autenticação no frontend** — JWT em `localStorage` foi decisão consciente da Fase 2 (simplicidade); avaliar cookie httpOnly + refresh token.
+- **Rate limiting** (`@nestjs/throttler`) — prioridade em `/agent/chat` (custo de LLM por requisição) e `/agent/conversations/:id/messages`: este último responde 403 para conversa de outro negócio e 404 para inexistente, e hoje a única barreira contra sondagem é a entropia do UUID v4. Vale junto reavaliar se o par 403/404 deve virar 404 em ambos os casos — o frontend usa a distinção para trocar de conversa antes de falhar, então a mudança tem custo de UX.
 
 Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um projeto de portfólio honesto e funcional.
 

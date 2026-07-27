@@ -6,22 +6,11 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, isDynamicToolUIPart, type UIMessage } from 'ai';
 import ReactMarkdown from 'react-markdown';
 import { getApiUrl, getToken, clearToken } from '@/lib/auth';
-import { clearConversationId, startConversation } from '@/lib/conversation';
+import { clearConversationId } from '@/lib/conversation';
+import { resolveChatError } from '@/lib/chat-error';
 import { loadSuggestions, type Suggestion } from '@/lib/suggestions';
 import { StampBadge } from '@/components/StampBadge';
 import { SuggestionCards } from '@/components/SuggestionCards';
-
-// HttpChatTransport lança `new Error(corpoDaResposta)` quando a resposta não
-// é 2xx — o corpo de um erro do NestJS é `{"statusCode":401,...}`. Usado para
-// detectar token expirado/inválido ou conversa alheia em qualquer ponto do
-// chat (não só no carregamento da página).
-function statusCodeOf(error: Error): number | null {
-  try {
-    return (JSON.parse(error.message) as { statusCode?: number }).statusCode ?? null;
-  } catch {
-    return null;
-  }
-}
 
 const noSubscription = () => () => {};
 
@@ -42,9 +31,18 @@ function useMountedDate(): Date | null {
 interface ChatConversationProps {
   conversationId: string;
   initialMessages: UIMessage[];
+  // A recuperação mora na página: é ela que troca o id e força a
+  // remontagem. Daqui só se sinaliza o que aconteceu.
+  onConversationReset: () => void;
+  onSessionExpired: () => void;
 }
 
-export function ChatConversation({ conversationId, initialMessages }: ChatConversationProps) {
+export function ChatConversation({
+  conversationId,
+  initialMessages,
+  onConversationReset,
+  onSessionExpired,
+}: ChatConversationProps) {
   const router = useRouter();
   const [input, setInput] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -64,19 +62,9 @@ export function ChatConversation({ conversationId, initialMessages }: ChatConver
       },
     }),
     onError: (err) => {
-      const statusCode = statusCodeOf(err);
-      if (statusCode === 401) {
-        clearToken();
-        clearConversationId();
-        router.replace('/login');
-        return;
-      }
-      if (statusCode === 403) {
-        // A conversa guardada não é deste usuário. Sem trocar o id aqui,
-        // toda mensagem seguinte falharia igual, sem saída pela interface.
-        startConversation();
-        router.refresh();
-      }
+      const action = resolveChatError(err);
+      if (action === 'login') onSessionExpired();
+      if (action === 'reset') onConversationReset();
     },
   });
 

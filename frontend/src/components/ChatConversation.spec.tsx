@@ -29,6 +29,8 @@ describe('ChatConversation', () => {
     render(
       <ChatConversation
         conversationId={CONVERSATION_ID}
+        onConversationReset={vi.fn()}
+        onSessionExpired={vi.fn()}
         initialMessages={[
           uiMessage('msg-1', 'user', 'quanto vendi esse mês?'),
           uiMessage('msg-2', 'assistant', 'Você vendeu R$ 100,00.'),
@@ -41,14 +43,28 @@ describe('ChatConversation', () => {
   });
 
   it('mostra a mensagem de boas-vindas quando não há histórico', () => {
-    render(<ChatConversation conversationId={CONVERSATION_ID} initialMessages={[]} />);
+    render(
+      <ChatConversation
+        conversationId={CONVERSATION_ID}
+        initialMessages={[]}
+        onConversationReset={vi.fn()}
+        onSessionExpired={vi.fn()}
+      />,
+    );
 
     expect(screen.getByText(/Pergunte sobre suas vendas/)).toBeInTheDocument();
   });
 
   it('logout limpa token e conversa antes de voltar ao login', async () => {
     const user = userEvent.setup();
-    render(<ChatConversation conversationId={CONVERSATION_ID} initialMessages={[]} />);
+    render(
+      <ChatConversation
+        conversationId={CONVERSATION_ID}
+        initialMessages={[]}
+        onConversationReset={vi.fn()}
+        onSessionExpired={vi.fn()}
+      />,
+    );
 
     await user.click(screen.getByRole('button', { name: /sair/i }));
 
