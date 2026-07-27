@@ -61,7 +61,7 @@ describe('AgentService', () => {
       loadHistory: jest.fn().mockResolvedValue([]),
       appendMessage: jest.fn().mockResolvedValue(undefined),
     };
-    toolsProvider = { build: jest.fn().mockReturnValue(['fake-tool']) };
+    toolsProvider = { build: jest.fn().mockResolvedValue(['fake-tool']) };
     graphStreamEvents = jest.fn().mockReturnValue('fake-graph-stream');
     graphFactory = {
       build: jest.fn().mockReturnValue({ streamEvents: graphStreamEvents }),

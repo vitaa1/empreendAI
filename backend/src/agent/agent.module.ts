@@ -9,6 +9,7 @@ import { LLM_PROVIDER, type LLMProvider } from './llm/llm-provider.interface';
 import { GeminiLlmProvider } from './llm/gemini-llm.provider';
 import { AgentGraphFactory } from './graph/agent-graph.factory';
 import { ToolsProvider } from './tools/tools.provider';
+import { McpToolsProvider } from './tools/mcp-tools.provider';
 import { ConversationsService } from './conversations/conversations.service';
 import { AgentService } from './agent.service';
 import { AgentController } from './agent.controller';
@@ -39,6 +40,7 @@ import { AgentController } from './agent.controller';
       inject: [ConfigService, GeminiLlmProvider],
     },
     AgentGraphFactory,
+    McpToolsProvider,
     ToolsProvider,
     ConversationsService,
     AgentService,
