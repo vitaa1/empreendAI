@@ -49,7 +49,9 @@ export class ToolsProvider {
       createBuscarConhecimentoTool(this.ragService),
     ];
 
-    const localNames = new Set(localTools.map((tool) => tool.name));
+    // Set<string> explícito: o TS infere a união literal dos nomes locais,
+    // e .has(tool.name) com um nome MCP (string) não compilaria.
+    const localNames = new Set<string>(localTools.map((tool) => tool.name));
     // A local vence a colisão: nome duplicado confundiria o bind de tools do
     // modelo, e descartar (com warn) nunca derruba o chat em request time.
     const mcpTools = (await this.mcpToolsProvider.getTools()).filter((tool) => {

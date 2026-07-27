@@ -90,7 +90,15 @@ export class McpToolsProvider implements OnModuleInit, OnModuleDestroy {
           CONNECT_TIMEOUT_MS,
         );
       });
-      const tools = await Promise.race([client.getTools(), timeout]);
+      // O cast existe porque, quando o npm resolve uma cópia própria de
+      // @langchain/core para o mcp-adapters (instalação sem o lockfile da
+      // raiz, ex.: build da imagem Docker), o DynamicStructuredTool de lá
+      // deixa de ser nominalmente atribuível ao StructuredToolInterface
+      // daqui — estruturalmente são o mesmo contrato em runtime.
+      const tools = (await Promise.race([
+        client.getTools(),
+        timeout,
+      ])) as unknown as StructuredToolInterface[];
 
       this.client = client;
       this.catalog = tools;
