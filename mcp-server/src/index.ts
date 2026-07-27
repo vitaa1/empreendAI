@@ -1,6 +1,12 @@
-// Ponto de entrada do binário. O transporte Streamable HTTP (porta 8001)
-// entra no passo B4 — por enquanto só valida que o servidor constrói.
-import { createServer } from './server.js';
+// Ponto de entrada: expõe o servidor MCP via Streamable HTTP.
+import { createApp } from './http.js';
 
-createServer();
-console.log('Servidor MCP construído; transporte HTTP ainda não exposto.');
+const port = Number(process.env.PORT ?? 8001);
+
+createApp().listen(port, () => {
+  // Linha JSON única (não console.log solto de debug) — padrão mínimo de
+  // log estruturado deste workspace, que não tem framework de logging.
+  console.log(
+    JSON.stringify({ level: 'info', msg: 'mcp-server ouvindo', port }),
+  );
+});
