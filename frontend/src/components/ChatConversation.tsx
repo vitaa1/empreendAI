@@ -7,7 +7,9 @@ import { DefaultChatTransport, isDynamicToolUIPart, type UIMessage } from 'ai';
 import ReactMarkdown from 'react-markdown';
 import { getApiUrl, getToken, clearToken } from '@/lib/auth';
 import { clearConversationId, startConversation } from '@/lib/conversation';
+import { loadSuggestions, type Suggestion } from '@/lib/suggestions';
 import { StampBadge } from '@/components/StampBadge';
+import { SuggestionCards } from '@/components/SuggestionCards';
 
 // HttpChatTransport lança `new Error(corpoDaResposta)` quando a resposta não
 // é 2xx — o corpo de um erro do NestJS é `{"statusCode":401,...}`. Usado para
@@ -45,6 +47,7 @@ interface ChatConversationProps {
 export function ChatConversation({ conversationId, initialMessages }: ChatConversationProps) {
   const router = useRouter();
   const [input, setInput] = useState('');
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const now = useMountedDate();
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -80,6 +83,19 @@ export function ChatConversation({ conversationId, initialMessages }: ChatConver
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Só busca em conversa vazia: numa conversa em andamento os cards nem
+  // aparecem, e a requisição seria desperdício.
+  useEffect(() => {
+    if (initialMessages.length > 0) return;
+    let cancelled = false;
+    void loadSuggestions().then((loaded) => {
+      if (!cancelled) setSuggestions(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialMessages.length]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -178,6 +194,15 @@ export function ChatConversation({ conversationId, initialMessages }: ChatConver
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* Só na conversa em branco: depois da primeira mensagem o assunto
+          é outro, e o card viraria ruído. */}
+      {messages.length === 0 && (
+        <SuggestionCards
+          suggestions={suggestions}
+          onSelect={(prompt) => void sendMessage({ text: prompt })}
+        />
+      )}
 
       <form
         onSubmit={handleSubmit}
