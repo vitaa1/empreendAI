@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessageRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConversationsService } from './conversations.service';
@@ -80,6 +80,48 @@ describe('ConversationsService', () => {
         },
         orderBy: { createdAt: 'asc' },
       });
+    });
+  });
+
+  describe('getMessages', () => {
+    it('devolve as mensagens da conversa em uma única consulta', async () => {
+      const messages = [{ id: 'msg-1' }];
+      prisma.conversation.findUnique.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+        messages,
+      });
+
+      const result = await service.getMessages('biz-1', 'conv-1');
+
+      // Uma ida ao banco só: findUnique com include, não findUnique +
+      // findMany.
+      expect(prisma.message.findMany).not.toHaveBeenCalled();
+      expect(prisma.conversation.findUnique).toHaveBeenCalledWith({
+        where: { id: 'conv-1' },
+        include: { messages: { orderBy: { createdAt: 'asc' } } },
+      });
+      expect(result).toBe(messages);
+    });
+
+    it('lança NotFoundException quando a conversa não existe', async () => {
+      prisma.conversation.findUnique.mockResolvedValue(null);
+
+      await expect(service.getMessages('biz-1', 'conv-1')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('lança ForbiddenException quando a conversa é de outro negócio', async () => {
+      prisma.conversation.findUnique.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'outro-negocio',
+        messages: [],
+      });
+
+      await expect(service.getMessages('biz-1', 'conv-1')).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 
