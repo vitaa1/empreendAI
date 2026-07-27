@@ -41,6 +41,24 @@ services:
         condition: service_healthy
     command: npm run start:dev
 
+  mcp-server:
+    build:
+      context: ./mcp-server
+    restart: unless-stopped
+    environment:
+      PORT: 8001
+    # Só loopback no host: o servidor MCP é infraestrutura interna (o
+    # backend fala com ele pelo hostname mcp-server, dentro da rede do
+    # compose) — 127.0.0.1 permite curl/Inspector local sem expor na LAN.
+    ports:
+      - '127.0.0.1:8001:8001'
+    healthcheck:
+      # wget do busybox: a imagem alpine não tem curl.
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8001/health || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   frontend:
     build:
       context: ./frontend

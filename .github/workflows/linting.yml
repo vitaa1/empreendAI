@@ -18,8 +18,15 @@ env:
 
 jobs:
   prettier-backend:
-    name: Prettier (backend)
+    name: Prettier (${{ matrix.workspace }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - workspace: backend
+            globs: '"backend/src/**/*.ts" "backend/test/**/*.ts" "backend/prisma/**/*.ts"'
+          - workspace: mcp-server
+            globs: '"mcp-server/src/**/*.ts"'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +34,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npx prettier --check "backend/src/**/*.ts" "backend/test/**/*.ts" "backend/prisma/**/*.ts"
+      - run: npx prettier --check ${{ matrix.globs }}
 
   prettier-frontend:
     name: Prettier (frontend)
@@ -42,8 +49,15 @@ jobs:
       - run: npx prettier --check "frontend/**/*.{ts,tsx,js,mjs,json}" --ignore-path .gitignore
 
   eslint-backend:
-    name: ESLint (backend)
+    name: ESLint (${{ matrix.workspace }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - workspace: backend
+            pattern: '{src,apps,libs,test}/**/*.ts'
+          - workspace: mcp-server
+            pattern: 'src/**/*.ts'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,8 +65,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npx eslint "{src,apps,libs,test}/**/*.ts"
-        working-directory: backend
+      - run: npx eslint "${{ matrix.pattern }}"
+        working-directory: ${{ matrix.workspace }}
 
   eslint-frontend:
     name: ESLint (frontend)
