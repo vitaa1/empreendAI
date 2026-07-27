@@ -8,6 +8,9 @@ const schema = z.object({
   pergunta: z
     .string()
     .min(1)
+    // Cada chamada gera uma requisição de embedding paga — o limite barra
+    // texto colado gigante antes de sair pra rede.
+    .max(500)
     .describe('Pergunta de gestão/tributária do usuário, em texto livre'),
 });
 

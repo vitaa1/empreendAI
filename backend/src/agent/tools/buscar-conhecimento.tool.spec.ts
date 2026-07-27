@@ -71,6 +71,21 @@ describe('createBuscarConhecimentoTool', () => {
     expect(ragService.search).not.toHaveBeenCalled();
   });
 
+  it('rejeita pergunta acima de 500 caracteres sem gerar embedding', async () => {
+    // Cada chamada vira uma requisição de embedding paga — texto colado
+    // gigante deve ser barrado na fronteira da tool, antes do RagService.
+    const ragService = { search: jest.fn() } as unknown as RagService;
+    const tool = createBuscarConhecimentoTool(ragService);
+
+    await expect(
+      tool.invoke(
+        { pergunta: 'a'.repeat(501) },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow();
+    expect(ragService.search).not.toHaveBeenCalled();
+  });
+
   it('genericiza erro que não seja uma HttpException curada', async () => {
     const ragService = {
       search: jest.fn().mockRejectedValue(new Error('conexão perdida')),
