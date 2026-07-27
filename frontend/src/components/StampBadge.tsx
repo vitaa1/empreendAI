@@ -10,6 +10,8 @@ const TOOL_LABELS: Record<string, { label: string; variant: 'credito' | 'debito'
   consultarClientes: { label: 'CLIENTES CONSULTADOS', variant: 'neutro' },
   calcularMeta: { label: 'META CALCULADA', variant: 'neutro' },
   buscarConhecimento: { label: 'CONHECIMENTO CONSULTADO', variant: 'neutro' },
+  consulta_cep: { label: 'CEP CONSULTADO', variant: 'neutro' },
+  consulta_cnpj: { label: 'CNPJ CONSULTADO', variant: 'neutro' },
 };
 
 const VARIANT_CLASSES = {
