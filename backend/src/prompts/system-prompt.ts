@@ -39,10 +39,6 @@ function buildDateContext(now: Date): string {
   return `# Contexto\n\nHoje é ${today} (fuso horário ${TIMEZONE}). Use essa data como referência para resolver expressões relativas como "esse mês", "mês passado" ou "hoje", convertendo para o formato exigido por cada tool (YYYY-MM ou YYYY-MM-DD).`;
 }
 
-export function buildSystemPrompt(now: Date = new Date()): string {
-  return `${TEMPLATE}\n\n${buildDateContext(now)}`;
-}
-
 // Prompt de um especialista do grafo multiagente: base compartilhada +
 // adendo do domínio + data.
 export function buildSpecialistPrompt(

@@ -1,0 +1,95 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AgentRoute } from '@prisma/client';
+import {
+  Annotation,
+  END,
+  MessagesAnnotation,
+  StateGraph,
+  START,
+} from '@langchain/langgraph';
+import { LLM_PROVIDER, type LLMProvider } from '../llm/llm-provider.interface';
+import { ToolsProvider } from '../tools/tools.provider';
+import { buildSpecialistPrompt } from '../../prompts/system-prompt';
+import { SpecialistGraphFactory } from './specialist-graph.factory';
+import { createRouterNode } from './router.node';
+import { createGeneralNode } from './general.node';
+
+// Estado do grafo pai: o de sempre (messages) mais a rota escolhida. A rota
+// fica no estado, e não numa variável do serviço, porque é ela que a aresta
+// condicional lê para decidir o especialista — e é ela que o AgentService
+// persiste em Message.route no fim do turno.
+export const MultiAgentAnnotation = Annotation.Root({
+  ...MessagesAnnotation.spec,
+  route: Annotation<AgentRoute>(),
+});
+
+// Rotas atendidas por um subgrafo ReAct completo. GENERAL fica de fora: é
+// nó folha, sem tools e sem loop (ver general.node.ts).
+const SPECIALIST_ROUTES = [
+  AgentRoute.FINANCE,
+  AgentRoute.SALES,
+  AgentRoute.ANALYST,
+] as const;
+
+const NODE_BY_ROUTE: Record<AgentRoute, string> = {
+  [AgentRoute.FINANCE]: 'finance',
+  [AgentRoute.SALES]: 'sales',
+  [AgentRoute.ANALYST]: 'analyst',
+  [AgentRoute.GENERAL]: 'general',
+};
+
+@Injectable()
+export class MultiAgentGraphFactory {
+  constructor(
+    @Inject(LLM_PROVIDER) private readonly llmProvider: LLMProvider,
+    private readonly toolsProvider: ToolsProvider,
+    private readonly specialistFactory: SpecialistGraphFactory,
+  ) {}
+
+  // Async por causa do catálogo de tools (o do MCP já vem cacheado do
+  // McpToolsProvider, então não custa round-trip). As três montagens de
+  // subgrafo vão em Promise.all: são independentes entre si, e serializá-las
+  // encadearia três esperas por requisição sem nenhum motivo.
+  async build() {
+    const specialists = await Promise.all(
+      SPECIALIST_ROUTES.map(async (route) => ({
+        route,
+        graph: this.specialistFactory.build(
+          await this.toolsProvider.buildByRoute(route),
+          buildSpecialistPrompt(route),
+        ),
+      })),
+    );
+
+    const graph = new StateGraph(MultiAgentAnnotation)
+      .addNode('router', createRouterNode(this.llmProvider))
+      .addNode(
+        NODE_BY_ROUTE[AgentRoute.GENERAL],
+        createGeneralNode(
+          this.llmProvider,
+          buildSpecialistPrompt(AgentRoute.GENERAL),
+        ),
+      );
+
+    // Um subgrafo compilado é um RunnableLike, então entra direto como nó —
+    // sem wrapper. Ele declara só `messages`; o `route` do estado do pai é
+    // ignorado na entrada e preservado na saída.
+    for (const { route, graph: specialist } of specialists) {
+      graph.addNode(NODE_BY_ROUTE[route], specialist);
+    }
+
+    return graph
+      .addEdge(START, 'router')
+      .addConditionalEdges(
+        'router',
+        (state: typeof MultiAgentAnnotation.State) =>
+          NODE_BY_ROUTE[state.route],
+        Object.values(NODE_BY_ROUTE),
+      )
+      .addEdge(NODE_BY_ROUTE[AgentRoute.FINANCE], END)
+      .addEdge(NODE_BY_ROUTE[AgentRoute.SALES], END)
+      .addEdge(NODE_BY_ROUTE[AgentRoute.ANALYST], END)
+      .addEdge(NODE_BY_ROUTE[AgentRoute.GENERAL], END)
+      .compile();
+  }
+}

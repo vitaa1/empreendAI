@@ -8,6 +8,7 @@ import { RagModule } from '../rag/rag.module';
 import { LLM_PROVIDER, type LLMProvider } from './llm/llm-provider.interface';
 import { GeminiLlmProvider } from './llm/gemini-llm.provider';
 import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
+import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
 import { ToolsProvider } from './tools/tools.provider';
 import { McpToolsProvider } from './tools/mcp-tools.provider';
 import { ConversationsService } from './conversations/conversations.service';
@@ -40,6 +41,7 @@ import { AgentController } from './agent.controller';
       inject: [ConfigService, GeminiLlmProvider],
     },
     SpecialistGraphFactory,
+    MultiAgentGraphFactory,
     McpToolsProvider,
     ToolsProvider,
     ConversationsService,

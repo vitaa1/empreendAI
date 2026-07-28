@@ -1,28 +1,7 @@
 import { AgentRoute } from '@prisma/client';
-import { buildSpecialistPrompt, buildSystemPrompt } from './system-prompt';
+import { buildSpecialistPrompt } from './system-prompt';
 
 const AT = new Date('2026-07-24T12:00:00Z');
-
-describe('buildSystemPrompt', () => {
-  it('inclui o conteúdo estático do arquivo system_prompt.md', () => {
-    expect(buildSystemPrompt(AT)).toContain('microempreendedores');
-  });
-
-  it('inclui a data atual no fuso America/Sao_Paulo para resolver datas relativas', () => {
-    const prompt = buildSystemPrompt(AT);
-
-    expect(prompt).toContain('2026-07-24');
-    expect(prompt).toContain('America/Sao_Paulo');
-  });
-
-  it('ajusta a data quando o horário UTC já virou o dia no fuso local', () => {
-    // 2026-07-25T02:00:00Z ainda é 2026-07-24 em America/Sao_Paulo (UTC-3)
-    const prompt = buildSystemPrompt(new Date('2026-07-25T02:00:00Z'));
-
-    expect(prompt).toContain('2026-07-24');
-    expect(prompt).not.toContain('2026-07-25');
-  });
-});
 
 describe('buildSpecialistPrompt', () => {
   const ROUTES = [
@@ -43,13 +22,27 @@ describe('buildSpecialistPrompt', () => {
   });
 
   it.each(ROUTES)('inclui a data corrente na rota %s', (route) => {
-    expect(buildSpecialistPrompt(route, AT)).toContain('2026-07-24');
-  });
-
-  it.each(ROUTES)('acrescenta o adendo específico da rota %s', (route) => {
     const prompt = buildSpecialistPrompt(route, AT);
 
-    expect(prompt.length).toBeGreaterThan(buildSystemPrompt(AT).length);
+    expect(prompt).toContain('2026-07-24');
+    expect(prompt).toContain('America/Sao_Paulo');
+  });
+
+  it('ajusta a data quando o horário UTC já virou o dia no fuso local', () => {
+    // 2026-07-25T02:00:00Z ainda é 2026-07-24 em America/Sao_Paulo (UTC-3)
+    const prompt = buildSpecialistPrompt(
+      AgentRoute.FINANCE,
+      new Date('2026-07-25T02:00:00Z'),
+    );
+
+    expect(prompt).toContain('2026-07-24');
+    expect(prompt).not.toContain('2026-07-25');
+  });
+
+  // Cada rota precisa de fato acrescentar algo — um adendo vazio passaria
+  // batido em todos os outros testes.
+  it.each(ROUTES)('acrescenta o adendo específico da rota %s', (route) => {
+    expect(buildSpecialistPrompt(route, AT)).toContain('# Sua especialidade');
   });
 
   // Critério de aceite da Fase 3: dúvida de MEI respondida com citação de

@@ -3,7 +3,11 @@ import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { Logger } from '@nestjs/common';
 import { LLMProvider } from '../llm/llm-provider.interface';
-import { createRouterNode, ROUTER_HISTORY_WINDOW } from './router.node';
+import {
+  createRouterNode,
+  ROUTER_HISTORY_WINDOW,
+  ROUTER_STREAM_TAG,
+} from './router.node';
 
 function buildProvider(withStructuredOutput: jest.Mock): {
   provider: LLMProvider;
@@ -135,6 +139,21 @@ describe('createRouterNode', () => {
     const state = await node({ messages: [new HumanMessage('oi')] });
 
     expect(state.route).toBe(AgentRoute.ANALYST);
+  });
+
+  // A decisão de rota é uma chamada de LLM e, sem esta tag, o streamEvents
+  // a reporta com os mesmos eventos do especialista — o adapter converte os
+  // dois em texto e o usuário recebe a resposta duplicada.
+  it('marca a chamada do modelo com a tag que a exclui do stream do chat', async () => {
+    const { provider, invoke } = providerReturning({
+      route: AgentRoute.FINANCE,
+    });
+    const node = createRouterNode(provider);
+
+    await node({ messages: [new HumanMessage('oi')] });
+
+    const config = invoke.mock.calls[0][1] as { tags?: string[] };
+    expect(config?.tags).toContain(ROUTER_STREAM_TAG);
   });
 
   it('lança erro quando o modelo não suporta saída estruturada', () => {

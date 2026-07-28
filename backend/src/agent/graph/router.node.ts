@@ -24,6 +24,15 @@ export const ROUTER_HISTORY_WINDOW = 4;
 // ruim, mas nunca pode gravar dado errado no negócio do usuário.
 const FALLBACK_ROUTE = AgentRoute.ANALYST;
 
+// A decisão de rota é uma chamada de LLM como qualquer outra e, sem isto,
+// o streamEvents a reporta com os mesmos eventos on_chat_model_stream do
+// especialista — o adapter do Vercel AI SDK converte todos em texto e a
+// resposta chega DUPLICADA ao usuário (pego pelo e2e de chat).
+// O AgentService passa esta tag em excludeTags, o que filtra na origem, no
+// tracer. A tag vai só na chamada do modelo, não no nó: o on_chain_end do
+// nó "router" precisa continuar visível, é dele que a rota é lida.
+export const ROUTER_STREAM_TAG = 'empreendai:router';
+
 const routeSchema = z.object({
   route: z
     .enum([
@@ -56,10 +65,10 @@ export function createRouterNode(
     const recent = state.messages.slice(-ROUTER_HISTORY_WINDOW);
 
     try {
-      const result: unknown = await router.invoke([
-        new SystemMessage(ROUTER_PROMPT),
-        ...recent,
-      ]);
+      const result: unknown = await router.invoke(
+        [new SystemMessage(ROUTER_PROMPT), ...recent],
+        { tags: [ROUTER_STREAM_TAG] },
+      );
 
       // O withStructuredOutput já valida contra o Zod, mas ele é o tipo de
       // fronteira (saída de LLM) em que confiar na tipagem estática é

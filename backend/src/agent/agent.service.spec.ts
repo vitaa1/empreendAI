@@ -2,8 +2,8 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { MessageRole } from '@prisma/client';
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { ConversationsService } from './conversations/conversations.service';
-import { ToolsProvider } from './tools/tools.provider';
-import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
+import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
+import { ROUTER_STREAM_TAG } from './graph/router.node';
 
 // `@ai-sdk/langchain` é ESM-only e o AgentService o carrega via import()
 // dinâmico (ver comentário em agent.service.ts). Mockar um módulo ESM
@@ -48,9 +48,8 @@ describe('AgentService', () => {
       'ensureConversation' | 'loadHistory' | 'appendMessage'
     >
   >;
-  let toolsProvider: jest.Mocked<Pick<ToolsProvider, 'build'>>;
   let graphStreamEvents: jest.Mock;
-  let graphFactory: jest.Mocked<Pick<SpecialistGraphFactory, 'build'>>;
+  let graphFactory: jest.Mocked<Pick<MultiAgentGraphFactory, 'build'>>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -60,10 +59,9 @@ describe('AgentService', () => {
       loadHistory: jest.fn().mockResolvedValue([]),
       appendMessage: jest.fn().mockResolvedValue(undefined),
     };
-    toolsProvider = { build: jest.fn().mockResolvedValue(['fake-tool']) };
     graphStreamEvents = jest.fn().mockReturnValue('fake-graph-stream');
     graphFactory = {
-      build: jest.fn().mockReturnValue({ streamEvents: graphStreamEvents }),
+      build: jest.fn().mockResolvedValue({ streamEvents: graphStreamEvents }),
     };
 
     toBaseMessages.mockResolvedValue(['fake-human-message']);
@@ -91,8 +89,7 @@ describe('AgentService', () => {
   const buildService = () =>
     new AgentService(
       conversationsService as unknown as ConversationsService,
-      toolsProvider as unknown as ToolsProvider,
-      graphFactory as unknown as SpecialistGraphFactory,
+      graphFactory as unknown as MultiAgentGraphFactory,
     );
 
   it('lança BadRequestException quando a última mensagem não é do usuário', async () => {
@@ -145,21 +142,18 @@ describe('AgentService', () => {
 
     expect(toBaseMessages).toHaveBeenCalledWith([messages[0]]);
 
-    // O prompt deixou de ser prepondido ao estado e passou a ser argumento
-    // da fábrica do subgrafo — no multiagente ele depende da rota, decidida
-    // só dentro do grafo. O conteúdo continua sendo verificado, agora no
-    // lugar novo.
-    const [toolsArg, promptArg] = graphFactory.build.mock.calls[0] as [
-      unknown,
-      string,
-    ];
-    expect(toolsArg).toEqual(['fake-tool']);
-    expect(promptArg).toContain('microempreendedores');
+    // Tools e prompt saíram daqui: quem os escolhe é o router, dentro do
+    // grafo multiagente (coberto em multi-agent-graph.factory.spec.ts). O
+    // AgentService só monta o estado inicial e cuida do stream.
+    expect(graphFactory.build).toHaveBeenCalledWith();
 
-    // O estado leva só a conversa real; nenhuma SystemMessage nele.
+    // O estado leva só a conversa real; nenhuma SystemMessage nele. O
+    // excludeTags impede que a chamada de LLM do router vire texto no chat
+    // (sem ele, a resposta chega duplicada ao usuário).
     expect(graphStreamEvents).toHaveBeenCalledWith(
       { messages: ['fake-human-message'] },
       { version: 'v2', configurable: { businessId: 'biz-1' } },
+      { excludeTags: [ROUTER_STREAM_TAG] },
     );
     expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
   });

@@ -7,14 +7,13 @@ import { MessageRole } from '@prisma/client';
 import type { UIMessage, UIMessageChunk } from 'ai' with {
   'resolution-mode': 'import',
 };
-import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
-import { ToolsProvider } from './tools/tools.provider';
+import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
+import { ROUTER_STREAM_TAG } from './graph/router.node';
 import { ConversationsService } from './conversations/conversations.service';
 import {
   extractText,
   toLangChainMessages,
 } from './conversations/message.mapper';
-import { buildSystemPrompt } from '../prompts/system-prompt';
 import { normalizeToolOutput } from './tool-output.mapper';
 import { ToolCallCollector } from './conversations/tool-call-collector';
 
@@ -26,8 +25,7 @@ export class AgentService {
 
   constructor(
     private readonly conversationsService: ConversationsService,
-    private readonly toolsProvider: ToolsProvider,
-    private readonly graphFactory: SpecialistGraphFactory,
+    private readonly graphFactory: MultiAgentGraphFactory,
   ) {}
 
   async streamChat(
@@ -64,15 +62,15 @@ export class AgentService {
     const { toBaseMessages, toUIMessageStream } =
       await import('@ai-sdk/langchain');
     const [humanMessage] = await toBaseMessages([lastMessage]);
-    // O prompt agora entra na fábrica do subgrafo, não no estado: ele passa
-    // a depender da rota, que só é escolhida dentro do grafo.
-    const graph = this.graphFactory.build(
-      await this.toolsProvider.build(),
-      buildSystemPrompt(),
-    );
+    // Grafo multiagente: o router escolhe o especialista lá dentro, então
+    // nem as tools nem o prompt são decididos aqui.
+    const graph = await this.graphFactory.build();
     const graphStream = graph.streamEvents(
       { messages: [...toLangChainMessages(history), humanMessage] },
       { version: 'v2', configurable: { businessId } },
+      // Sem isto a decisão de rota — que também é uma chamada de LLM — vira
+      // texto no chat, e o usuário recebe a resposta duplicada.
+      { excludeTags: [ROUTER_STREAM_TAG] },
     );
 
     const uiStream = toUIMessageStream(graphStream);
