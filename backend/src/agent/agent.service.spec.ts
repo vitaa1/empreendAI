@@ -1,10 +1,9 @@
 import { BadRequestException, Logger } from '@nestjs/common';
-import { SystemMessage } from '@langchain/core/messages';
 import { MessageRole } from '@prisma/client';
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { ConversationsService } from './conversations/conversations.service';
 import { ToolsProvider } from './tools/tools.provider';
-import { AgentGraphFactory } from './graph/agent-graph.factory';
+import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
 
 // `@ai-sdk/langchain` é ESM-only e o AgentService o carrega via import()
 // dinâmico (ver comentário em agent.service.ts). Mockar um módulo ESM
@@ -51,7 +50,7 @@ describe('AgentService', () => {
   >;
   let toolsProvider: jest.Mocked<Pick<ToolsProvider, 'build'>>;
   let graphStreamEvents: jest.Mock;
-  let graphFactory: jest.Mocked<Pick<AgentGraphFactory, 'build'>>;
+  let graphFactory: jest.Mocked<Pick<SpecialistGraphFactory, 'build'>>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -93,7 +92,7 @@ describe('AgentService', () => {
     new AgentService(
       conversationsService as unknown as ConversationsService,
       toolsProvider as unknown as ToolsProvider,
-      graphFactory as unknown as AgentGraphFactory,
+      graphFactory as unknown as SpecialistGraphFactory,
     );
 
   it('lança BadRequestException quando a última mensagem não é do usuário', async () => {
@@ -145,14 +144,23 @@ describe('AgentService', () => {
     );
 
     expect(toBaseMessages).toHaveBeenCalledWith([messages[0]]);
-    expect(graphFactory.build).toHaveBeenCalledWith(['fake-tool']);
+
+    // O prompt deixou de ser prepondido ao estado e passou a ser argumento
+    // da fábrica do subgrafo — no multiagente ele depende da rota, decidida
+    // só dentro do grafo. O conteúdo continua sendo verificado, agora no
+    // lugar novo.
+    const [toolsArg, promptArg] = graphFactory.build.mock.calls[0] as [
+      unknown,
+      string,
+    ];
+    expect(toolsArg).toEqual(['fake-tool']);
+    expect(promptArg).toContain('microempreendedores');
+
+    // O estado leva só a conversa real; nenhuma SystemMessage nele.
     expect(graphStreamEvents).toHaveBeenCalledWith(
-      { messages: [expect.any(SystemMessage), 'fake-human-message'] },
+      { messages: ['fake-human-message'] },
       { version: 'v2', configurable: { businessId: 'biz-1' } },
     );
-    const [{ messages: graphMessages }] = graphStreamEvents.mock.calls[0];
-    const systemMessage = graphMessages[0] as SystemMessage;
-    expect(systemMessage.content).toContain('microempreendedores');
     expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
   });
 

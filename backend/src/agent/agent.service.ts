@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { SystemMessage } from '@langchain/core/messages';
 import { MessageRole } from '@prisma/client';
 // `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
 // backend compila como CJS — import estático quebra o build (TS1479).
@@ -8,7 +7,7 @@ import { MessageRole } from '@prisma/client';
 import type { UIMessage, UIMessageChunk } from 'ai' with {
   'resolution-mode': 'import',
 };
-import { AgentGraphFactory } from './graph/agent-graph.factory';
+import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
 import { ToolsProvider } from './tools/tools.provider';
 import { ConversationsService } from './conversations/conversations.service';
 import {
@@ -28,7 +27,7 @@ export class AgentService {
   constructor(
     private readonly conversationsService: ConversationsService,
     private readonly toolsProvider: ToolsProvider,
-    private readonly graphFactory: AgentGraphFactory,
+    private readonly graphFactory: SpecialistGraphFactory,
   ) {}
 
   async streamChat(
@@ -65,16 +64,14 @@ export class AgentService {
     const { toBaseMessages, toUIMessageStream } =
       await import('@ai-sdk/langchain');
     const [humanMessage] = await toBaseMessages([lastMessage]);
-    const graph = this.graphFactory.build(await this.toolsProvider.build());
-    const systemMessage = new SystemMessage(buildSystemPrompt());
+    // O prompt agora entra na fábrica do subgrafo, não no estado: ele passa
+    // a depender da rota, que só é escolhida dentro do grafo.
+    const graph = this.graphFactory.build(
+      await this.toolsProvider.build(),
+      buildSystemPrompt(),
+    );
     const graphStream = graph.streamEvents(
-      {
-        messages: [
-          systemMessage,
-          ...toLangChainMessages(history),
-          humanMessage,
-        ],
-      },
+      { messages: [...toLangChainMessages(history), humanMessage] },
       { version: 'v2', configurable: { businessId } },
     );
 
