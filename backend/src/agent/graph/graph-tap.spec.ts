@@ -1,5 +1,5 @@
 import { AgentRoute } from '@prisma/client';
-import { tapRoute, type GraphEvent } from './tap-route';
+import { tapGraph, type GraphEvent } from './graph-tap';
 
 async function* eventsOf(events: GraphEvent[]): AsyncIterable<GraphEvent> {
   for (const event of events) {
@@ -11,18 +11,24 @@ function routerEnd(output: unknown): GraphEvent {
   return { event: 'on_chain_end', name: 'router', data: { output } };
 }
 
-async function drain(
-  events: GraphEvent[],
-): Promise<{ seen: GraphEvent[]; routes: AgentRoute[] }> {
+async function drain(events: GraphEvent[]): Promise<{
+  seen: GraphEvent[];
+  routes: AgentRoute[];
+  tools: GraphEvent[];
+}> {
   const routes: AgentRoute[] = [];
+  const tools: GraphEvent[] = [];
   const seen: GraphEvent[] = [];
-  for await (const event of tapRoute(eventsOf(events), (r) => routes.push(r))) {
+  for await (const event of tapGraph(eventsOf(events), {
+    onRoute: (r) => routes.push(r),
+    onTool: (e) => tools.push(e),
+  })) {
     seen.push(event);
   }
-  return { seen, routes };
+  return { seen, routes, tools };
 }
 
-describe('tapRoute', () => {
+describe('tapGraph', () => {
   it('extrai a rota do on_chain_end do nó router', async () => {
     const { routes } = await drain([routerEnd({ route: AgentRoute.SALES })]);
 
@@ -71,6 +77,32 @@ describe('tapRoute', () => {
     const { routes } = await drain([routerEnd(output)]);
 
     expect(routes).toEqual([]);
+  });
+
+  // O rastro das tools sai daqui, e não dos chunks do adapter: foi ler os
+  // chunks que fez os carimbos pararem de ser persistidos em silêncio.
+  it('repassa os três eventos de tool ao coletor', async () => {
+    const { tools } = await drain([
+      { event: 'on_tool_start', name: 'consultarVendas', run_id: 'run-1' },
+      { event: 'on_tool_end', run_id: 'run-1' },
+      { event: 'on_tool_error', run_id: 'run-2' },
+    ]);
+
+    expect(tools.map((t) => t.event)).toEqual([
+      'on_tool_start',
+      'on_tool_end',
+      'on_tool_error',
+    ]);
+  });
+
+  it('não manda ao coletor evento que não é de tool', async () => {
+    const { tools } = await drain([
+      { event: 'on_chat_model_stream', name: 'modelo' },
+      { event: 'on_chain_start', name: 'finance' },
+      routerEnd({ route: AgentRoute.FINANCE }),
+    ]);
+
+    expect(tools).toEqual([]);
   });
 
   it('não emite nada quando o router nunca termina', async () => {

@@ -10,7 +10,7 @@ import type { UIMessage, UIMessageChunk } from 'ai' with {
 };
 import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
 import { ROUTER_STREAM_TAG } from './graph/router.node';
-import { tapRoute } from './graph/tap-route';
+import { tapGraph } from './graph/graph-tap';
 import { buildRouteChunk } from './route-part';
 import { ConversationsService } from './conversations/conversations.service';
 import {
@@ -80,6 +80,10 @@ export class AgentService {
     // descartaria. O tap a colhe antes dele e o transform abaixo a injeta
     // no stream como data part.
     let route: AgentRoute | null = null;
+    // Acumula o rastro das tools deste turno (nome, argumentos, resultado,
+    // latência) a partir dos eventos do grafo. Vai para Message.toolCalls e
+    // é o que devolve os carimbos ao frontend depois de um recarregamento.
+    const toolCalls = new ToolCallCollector();
     // O gerador vira ReadableStream porque o tipo declarado do adapter só
     // admite AsyncIterable<AIMessageChunk> ou ReadableStream, e um gerador de
     // StreamEvent não é nenhum dos dois (em runtime ele aceita qualquer async
@@ -88,8 +92,11 @@ export class AgentService {
     // o que chega ao adapter tem exatamente a forma de antes — e sem cast.
     const uiStream = toUIMessageStream(
       IterableReadableStream.fromAsyncGenerator(
-        tapRoute(graphStream, (chosen) => {
-          route = chosen;
+        tapGraph(graphStream, {
+          onRoute: (chosen) => {
+            route = chosen;
+          },
+          onTool: (event) => toolCalls.record(event),
         }),
       ),
     );
@@ -104,10 +111,6 @@ export class AgentService {
     // os chunks — inclusive um eventual chunk de erro).
     let assistantText = '';
     let hadError = false;
-    // Acumula o rastro das tools deste turno (nome, argumentos, resultado,
-    // latência). Vai para Message.toolCalls e é o que devolve os carimbos
-    // ao frontend depois de um recarregamento.
-    const toolCalls = new ToolCallCollector();
 
     // O router termina antes de o especialista escrever a primeira palavra,
     // então emitir na primeira oportunidade coloca o carimbo de rota à
@@ -128,18 +131,15 @@ export class AgentService {
           if (chunk.type === 'text-delta') {
             assistantText += chunk.delta;
           }
-          if (chunk.type === 'tool-input-available') {
-            toolCalls.record(chunk);
-          }
-          if (chunk.type === 'tool-output-error') {
-            toolCalls.record(chunk);
-          }
           if (chunk.type === 'tool-output-available') {
-            // Registra o output já normalizado — o mesmo objeto de negócio
-            // que vai ao cliente, nunca o wire format cru do LangChain.
-            const output = normalizeToolOutput(chunk.output);
-            toolCalls.record({ ...chunk, output });
-            controller.enqueue({ ...chunk, output });
+            // Desembrulha o ToolMessage cru do LangChain antes de sair pela
+            // rede — o cliente lê o objeto de negócio, nunca o wire format.
+            // O rastro persistido não passa por aqui: vem dos eventos do
+            // grafo, via tapGraph.
+            controller.enqueue({
+              ...chunk,
+              output: normalizeToolOutput(chunk.output),
+            });
             return;
           }
           if (chunk.type === 'error') {

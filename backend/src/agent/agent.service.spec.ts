@@ -322,23 +322,40 @@ describe('AgentService', () => {
   it('persiste o rastro das tools do turno junto da resposta do assistente', async () => {
     // É o que permite os carimbos voltarem depois de um F5: sem isso, o
     // histórico recarrega só com texto e as tools executadas somem da tela.
-    toUIMessageStream.mockReturnValue(
-      streamOf([
-        {
-          type: 'tool-input-available',
-          toolCallId: 'call-1',
-          toolName: 'registrarVenda',
-          input: { itens: [{ produtoId: 'p1', quantidade: 5 }] },
-        },
-        {
-          type: 'tool-output-available',
-          toolCallId: 'call-1',
-          // Formato real em runtime: instância viva de ToolMessage, cujo
-          // content é a serialização do retorno da tool.
-          output: { content: JSON.stringify({ total: 32.5 }) },
-        },
-        { type: 'text-delta', delta: 'Venda registrada.' },
-      ]),
+    //
+    // O rastro vem dos EVENTOS DO GRAFO, não dos chunks do adapter. Uma
+    // versão anterior lia os chunks e escutava "tool-input-available", que o
+    // adapter nunca emite no caminho streamEvents — nada era persistido e
+    // nenhum teste falhava, porque o próprio teste inventava o chunk.
+    graphStreamEvents.mockImplementation(async function* () {
+      yield {
+        event: 'on_tool_start',
+        name: 'registrarVenda',
+        run_id: 'run-1',
+        data: { input: { input: '{"itens":[{"produtoId":"p1"}]}' } },
+      };
+      yield {
+        event: 'on_tool_end',
+        run_id: 'run-1',
+        // Formato real em runtime: instância viva de ToolMessage, cujo
+        // content é a serialização do retorno da tool.
+        data: { output: { content: JSON.stringify({ total: 32.5 }) } },
+      };
+    });
+    toUIMessageStream.mockImplementation(
+      (events: AsyncIterable<unknown>) =>
+        new ReadableStream({
+          async start(controller) {
+            for await (const event of events) {
+              void event;
+            }
+            controller.enqueue({
+              type: 'text-delta',
+              delta: 'Venda registrada.',
+            });
+            controller.close();
+          },
+        }),
     );
 
     const service = buildService();
@@ -356,8 +373,9 @@ describe('AgentService', () => {
       {
         toolCalls: [
           expect.objectContaining({
-            toolCallId: 'call-1',
+            toolCallId: 'run-1',
             toolName: 'registrarVenda',
+            input: { itens: [{ produtoId: 'p1' }] },
             // O output persistido é o já normalizado (objeto de negócio),
             // não o wire format cru do LangChain.
             output: { total: 32.5 },
