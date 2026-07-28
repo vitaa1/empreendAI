@@ -1,4 +1,4 @@
-import type { UIMessage } from 'ai';
+import type { ChatUIMessage } from './chat-message';
 import { getApiUrl, getToken } from './auth';
 
 // Carregar histórico é responsabilidade própria (HTTP + tradução de status
@@ -6,7 +6,7 @@ import { getApiUrl, getToken } from './auth';
 // (sessão). O resultado é um comando explícito para a página, não um
 // punhado de flags: cada status do backend tem uma reação distinta.
 export type HistoryOutcome =
-  | { action: 'loaded'; messages: UIMessage[] }
+  | { action: 'loaded'; messages: ChatUIMessage[] }
   | { action: 'empty' }
   | { action: 'reset' }
   | { action: 'login' };
@@ -27,7 +27,7 @@ export async function loadConversationHistory(conversationId: string): Promise<H
     if (response.ok) {
       return {
         action: 'loaded',
-        messages: (await response.json()) as UIMessage[],
+        messages: (await response.json()) as ChatUIMessage[],
       };
     }
     if (response.status === 401) {
