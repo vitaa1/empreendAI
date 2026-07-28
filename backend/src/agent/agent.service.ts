@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { MessageRole } from '@prisma/client';
+import { AgentRoute, MessageRole } from '@prisma/client';
 // `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
 // backend compila como CJS — import estático quebra o build (TS1479).
 // Os tipos são apagados na compilação, então só as chamadas em runtime
@@ -9,6 +9,8 @@ import type { UIMessage, UIMessageChunk } from 'ai' with {
 };
 import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
 import { ROUTER_STREAM_TAG } from './graph/router.node';
+import { tapRoute } from './graph/tap-route';
+import { buildRouteChunk } from './route-part';
 import { ConversationsService } from './conversations/conversations.service';
 import {
   extractText,
@@ -73,7 +75,15 @@ export class AgentService {
       { excludeTags: [ROUTER_STREAM_TAG] },
     );
 
-    const uiStream = toUIMessageStream(graphStream);
+    // A rota é decisão de grafo: não é texto nem tool, então o adapter a
+    // descartaria. O tap a colhe antes dele e o transform abaixo a injeta
+    // no stream como data part.
+    let route: AgentRoute | null = null;
+    const uiStream = toUIMessageStream(
+      tapRoute(graphStream, (chosen) => {
+        route = chosen;
+      }),
+    );
 
     // Não usamos a opção `onFinal` do toUIMessageStream: a lib chama onFinal
     // com o texto parcial mesmo quando o stream termina em erro (e chama de
@@ -90,9 +100,22 @@ export class AgentService {
     // ao frontend depois de um recarregamento.
     const toolCalls = new ToolCallCollector();
 
+    // O router termina antes de o especialista escrever a primeira palavra,
+    // então emitir na primeira oportunidade coloca o carimbo de rota à
+    // frente de tudo — mesma ordem que o histórico reconstrói depois do F5.
+    let routeEmitted = false;
+    const emitRouteOnce = (
+      controller: TransformStreamDefaultController<UIMessageChunk>,
+    ): void => {
+      if (routeEmitted || route === null) return;
+      routeEmitted = true;
+      controller.enqueue(buildRouteChunk(route));
+    };
+
     return uiStream.pipeThrough(
       new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform: (chunk, controller) => {
+          emitRouteOnce(controller);
           if (chunk.type === 'text-delta') {
             assistantText += chunk.delta;
           }
@@ -133,7 +156,7 @@ export class AgentService {
             conversationId,
             MessageRole.ASSISTANT,
             assistantText,
-            toolCalls.toJson(),
+            { toolCalls: toolCalls.toJson(), route },
           );
         },
       }),

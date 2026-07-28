@@ -1,4 +1,4 @@
-import { Message, MessageRole } from '@prisma/client';
+import { AgentRoute, Message, MessageRole } from '@prisma/client';
 import { toUIMessages } from './message.mapper';
 
 function buildMessage(overrides: Partial<Message>): Message {
@@ -8,6 +8,7 @@ function buildMessage(overrides: Partial<Message>): Message {
     role: MessageRole.USER,
     content: 'oi',
     toolCalls: null,
+    route: null,
     createdAt: new Date('2026-07-27T10:00:00Z'),
     ...overrides,
   } as Message;
@@ -118,6 +119,50 @@ describe('toUIMessages', () => {
       input: {},
       errorText: 'Estoque insuficiente',
     });
+  });
+
+  // O carimbo de rota tem que voltar depois de um F5, igual ao das tools.
+  it('reconstrói o carimbo de rota e o coloca antes de tudo', () => {
+    const [message] = toUIMessages([
+      buildMessage({
+        role: MessageRole.ASSISTANT,
+        content: 'Você gastou R$ 200.',
+        route: AgentRoute.FINANCE,
+        toolCalls: [
+          {
+            toolCallId: 'call-1',
+            toolName: 'consultarIndicadores',
+            input: {},
+            output: {},
+          },
+        ] as never,
+      }),
+    ]);
+
+    // Ordem da conversa ao vivo: quem atendeu, o que executou, o que disse.
+    expect(message.parts.map((p) => p.type)).toEqual([
+      'data-route',
+      'dynamic-tool',
+      'text',
+    ]);
+    expect(message.parts[0]).toEqual({
+      type: 'data-route',
+      data: { route: AgentRoute.FINANCE },
+    });
+  });
+
+  // Todo o histórico anterior à Fase 4 tem route nulo e não pode ganhar um
+  // carimbo inventado.
+  it('não inventa carimbo de rota em mensagem sem rota persistida', () => {
+    const [message] = toUIMessages([
+      buildMessage({
+        role: MessageRole.ASSISTANT,
+        content: 'resposta antiga',
+        route: null,
+      }),
+    ]);
+
+    expect(message.parts).toEqual([{ type: 'text', text: 'resposta antiga' }]);
   });
 
   it('ignora toolCalls em formato inesperado, mantendo o texto', () => {

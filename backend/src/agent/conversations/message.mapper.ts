@@ -4,6 +4,7 @@ import { Message, MessageRole } from '@prisma/client';
 // compilação), então não sofre com a interop CJS/ESM em runtime.
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import type { PersistedToolCall } from './tool-call-collector';
+import { buildRoutePart } from '../route-part';
 
 export function toLangChainMessages(messages: Message[]): BaseMessage[] {
   return messages.map((message) =>
@@ -50,7 +51,11 @@ export function toUIMessages(messages: Message[]): UIMessage[] {
   return messages.map((message) => ({
     id: message.id,
     role: message.role === MessageRole.USER ? 'user' : 'assistant',
+    // Mesma ordem da conversa ao vivo: primeiro quem atendeu, depois o que
+    // foi executado, e só então o texto. Mensagens anteriores à Fase 4 têm
+    // route nulo e simplesmente não ganham o carimbo.
     parts: [
+      ...(message.route ? [buildRoutePart(message.route)] : []),
       ...toToolParts(message.toolCalls),
       { type: 'text', text: message.content },
     ],

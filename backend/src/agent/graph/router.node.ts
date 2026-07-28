@@ -33,6 +33,10 @@ const FALLBACK_ROUTE = AgentRoute.ANALYST;
 // nó "router" precisa continuar visível, é dele que a rota é lida.
 export const ROUTER_STREAM_TAG = 'empreendai:router';
 
+// Nome do nó no grafo pai. Compartilhado com o tapRoute, que identifica por
+// ele o on_chain_end de onde a rota é lida.
+export const ROUTER_NODE_NAME = 'router';
+
 const routeSchema = z.object({
   route: z
     .enum([

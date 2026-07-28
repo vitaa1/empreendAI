@@ -3,7 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Conversation, Message, MessageRole, Prisma } from '@prisma/client';
+import {
+  AgentRoute,
+  Conversation,
+  Message,
+  MessageRole,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { PersistedToolCall } from './tool-call-collector';
 
@@ -71,12 +77,18 @@ export class ConversationsService {
     return conversation.messages;
   }
 
+  // Rastro do turno do assistente. Agrupados num objeto (e não em mais dois
+  // parâmetros posicionais) porque são ambos opcionais e do mesmo tipo de
+  // "extra": em posição, trocar um pelo outro na chamada compilaria.
   async appendMessage(
     businessId: string,
     conversationId: string,
     role: MessageRole,
     content: string,
-    toolCalls?: PersistedToolCall[] | null,
+    trace: {
+      toolCalls?: PersistedToolCall[] | null;
+      route?: AgentRoute | null;
+    } = {},
   ): Promise<Message> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, businessId },
@@ -89,11 +101,13 @@ export class ConversationsService {
         conversationId,
         role,
         content,
-        // Omitido (não null explícito) quando o turno não usou tool: mantém
-        // a coluna no default e evita gravar "[]" à toa.
-        ...(toolCalls?.length
-          ? { toolCalls: toolCalls as unknown as Prisma.InputJsonValue }
+        // Omitidos (não null explícito) quando não há o que gravar: mantém a
+        // coluna no default e evita gravar "[]" à toa. Mensagem do usuário
+        // nunca tem rota — quem é roteado é a resposta.
+        ...(trace.toolCalls?.length
+          ? { toolCalls: trace.toolCalls as unknown as Prisma.InputJsonValue }
           : {}),
+        ...(trace.route ? { route: trace.route } : {}),
       },
     });
   }

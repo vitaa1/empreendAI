@@ -11,7 +11,7 @@ import { LLM_PROVIDER, type LLMProvider } from '../llm/llm-provider.interface';
 import { ToolsProvider } from '../tools/tools.provider';
 import { buildSpecialistPrompt } from '../../prompts/system-prompt';
 import { SpecialistGraphFactory } from './specialist-graph.factory';
-import { createRouterNode } from './router.node';
+import { createRouterNode, ROUTER_NODE_NAME } from './router.node';
 import { createGeneralNode } from './general.node';
 
 // Estado do grafo pai: o de sempre (messages) mais a rota escolhida. A rota
@@ -62,7 +62,7 @@ export class MultiAgentGraphFactory {
     );
 
     const graph = new StateGraph(MultiAgentAnnotation)
-      .addNode('router', createRouterNode(this.llmProvider))
+      .addNode(ROUTER_NODE_NAME, createRouterNode(this.llmProvider))
       .addNode(
         NODE_BY_ROUTE[AgentRoute.GENERAL],
         createGeneralNode(
@@ -79,9 +79,9 @@ export class MultiAgentGraphFactory {
     }
 
     return graph
-      .addEdge(START, 'router')
+      .addEdge(START, ROUTER_NODE_NAME)
       .addConditionalEdges(
-        'router',
+        ROUTER_NODE_NAME,
         (state: typeof MultiAgentAnnotation.State) =>
           NODE_BY_ROUTE[state.route],
         Object.values(NODE_BY_ROUTE),
