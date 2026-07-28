@@ -77,6 +77,21 @@ describe('buildSpecialistPrompt', () => {
     expect(prompt).toContain('não tem nenhuma tool');
   });
 
+  // A instrução de redirecionamento já existiu copiada nos três adendos e
+  // divergiu na primeira geração ("pedir" vs "perguntar"). Agora ela mora só
+  // na base: cada adendo declara o próprio escopo, sem repetir o que fazer.
+  it.each([AgentRoute.FINANCE, AgentRoute.SALES, AgentRoute.ANALYST])(
+    'declara o limite de escopo da rota %s sem repetir a instrução da base',
+    (route) => {
+      const prompt = buildSpecialistPrompt(route, AT);
+      const ocorrencias =
+        prompt.split('pode pedir isso diretamente').length - 1;
+
+      expect(prompt).toContain('Fora do seu escopo');
+      expect(ocorrencias).toBe(1);
+    },
+  );
+
   // O usuário não deve descobrir a topologia interna pela resposta.
   it.each(ROUTES)('não vaza a divisão em agentes na rota %s', (route) => {
     expect(buildSpecialistPrompt(route, AT)).toContain(

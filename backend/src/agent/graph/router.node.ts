@@ -67,6 +67,26 @@ export function createRouterNode(
 
   return async (state) => {
     const recent = state.messages.slice(-ROUTER_HISTORY_WINDOW);
+    const startedAt = Date.now();
+
+    // Log estruturado do desfecho, sempre — inclusive no fallback. Sem ele,
+    // uma degradação sistêmica de roteamento (todo turno caindo em ANALYST
+    // porque o structured output parou de funcionar) seria invisível: as
+    // respostas continuariam chegando, só que sempre pelo agente errado.
+    const decide = (
+      route: AgentRoute,
+      fallback: boolean,
+    ): { route: AgentRoute } => {
+      logger.log(
+        JSON.stringify({
+          evento: 'roteamento',
+          rota: route,
+          fallback,
+          latenciaMs: Date.now() - startedAt,
+        }),
+      );
+      return { route };
+    };
 
     try {
       const result: unknown = await router.invoke(
@@ -83,10 +103,10 @@ export function createRouterNode(
         logger.warn(
           `Router devolveu uma rota inválida (${JSON.stringify(result)}); usando ${FALLBACK_ROUTE}`,
         );
-        return { route: FALLBACK_ROUTE };
+        return decide(FALLBACK_ROUTE, true);
       }
 
-      return { route: parsed.data.route };
+      return decide(parsed.data.route, false);
     } catch (error) {
       // Catch-all, não só de parse: o withStructuredOutput padrão do
       // @langchain/core lança quando o modelo responde texto puro em vez de
@@ -96,7 +116,7 @@ export function createRouterNode(
       logger.warn(
         `Falha ao rotear (${error instanceof Error ? error.message : String(error)}); usando ${FALLBACK_ROUTE}`,
       );
-      return { route: FALLBACK_ROUTE };
+      return decide(FALLBACK_ROUTE, true);
     }
   };
 }

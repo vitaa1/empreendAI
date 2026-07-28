@@ -98,9 +98,9 @@ describe('ToolsProvider', () => {
 
   describe('buildByRoute', () => {
     it('dá ao Financeiro o dinheiro que entra e sai, mais a base de conhecimento', async () => {
-      const tools = await providerWithFullCatalog().buildByRoute(
-        AgentRoute.FINANCE,
-      );
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.FINANCE
+      ];
 
       expect(tools.map((t) => t.name)).toEqual([
         'consultarIndicadores',
@@ -112,9 +112,9 @@ describe('ToolsProvider', () => {
     });
 
     it('dá ao Comercial o dia a dia de venda, estoque e cliente, mais as tools MCP', async () => {
-      const tools = await providerWithFullCatalog().buildByRoute(
-        AgentRoute.SALES,
-      );
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.SALES
+      ];
 
       expect(tools.map((t) => t.name)).toEqual([
         'consultarVendas',
@@ -129,9 +129,9 @@ describe('ToolsProvider', () => {
     // Somente leitura por construção: é o que sustenta usar ANALYST como
     // fallback do router — uma rota errada nunca grava dado errado.
     it('dá ao Analista só tools de leitura', async () => {
-      const tools = await providerWithFullCatalog().buildByRoute(
-        AgentRoute.ANALYST,
-      );
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.ANALYST
+      ];
 
       expect(tools.map((t) => t.name)).toEqual([
         'consultarIndicadores',
@@ -144,21 +144,50 @@ describe('ToolsProvider', () => {
     });
 
     it('não dá nenhuma tool ao Geral', async () => {
-      const tools = await providerWithFullCatalog().buildByRoute(
-        AgentRoute.GENERAL,
-      );
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.GENERAL
+      ];
 
       expect(tools).toEqual([]);
+    });
+
+    // Trava de desempenho: o catálogo é montado UMA vez e particionado. Numa
+    // versão anterior havia um método por rota, e cada chamada remontava o
+    // catálogo inteiro — as 9 tools locais eram instanciadas 3x por mensagem
+    // de chat. Sem este teste, dá para reintroduzir isso sem nada ficar
+    // vermelho, e o custo só apareceria sob carga.
+    it('consulta o catálogo MCP uma única vez para todas as rotas', async () => {
+      const getTools = jest.fn().mockResolvedValue(MCP_TOOLS.map(fakeMcpTool));
+      const provider = new ToolsProvider(
+        {} as IndicatorsService,
+        {} as SalesService,
+        {} as ProductsService,
+        {} as CustomersService,
+        {} as ExpensesService,
+        {} as RevenuesService,
+        {} as RagService,
+        { getTools } as unknown as McpToolsProvider,
+      );
+
+      await provider.buildByRoute();
+
+      expect(getTools).toHaveBeenCalledTimes(1);
+    });
+
+    it('devolve todas as rotas do enum, sem faltar nenhuma', async () => {
+      const byRoute = await providerWithFullCatalog().buildByRoute();
+
+      expect(Object.keys(byRoute).sort()).toEqual([...ROUTES].sort());
     });
 
     // Sem isto, adicionar uma tool nova e esquecer de alocá-la a uma rota
     // some com ela do agente em silêncio — o modelo simplesmente nunca a vê.
     it('não deixa nenhuma tool local órfã de rota', async () => {
-      const provider = buildProvider([]);
+      const byRoute = await buildProvider([]).buildByRoute();
       const alocadas = new Set<string>();
 
       for (const route of ROUTES) {
-        for (const tool of await provider.buildByRoute(route)) {
+        for (const tool of byRoute[route]) {
           alocadas.add(tool.name);
         }
       }
@@ -170,11 +199,8 @@ describe('ToolsProvider', () => {
     // o warn é o que separa erro de digitação de servidor MCP fora do ar.
     it('não loga warn quando o catálogo está completo', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-      const provider = providerWithFullCatalog();
 
-      for (const route of ROUTES) {
-        await provider.buildByRoute(route);
-      }
+      await providerWithFullCatalog().buildByRoute();
 
       expect(warnSpy).not.toHaveBeenCalled();
     });
@@ -183,9 +209,8 @@ describe('ToolsProvider', () => {
     // erro nem warn — é um estado esperado, não um defeito.
     it('entrega o Comercial só com as locais quando o catálogo MCP vem vazio', async () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-      const provider = buildProvider([]);
 
-      const tools = await provider.buildByRoute(AgentRoute.SALES);
+      const tools = (await buildProvider([]).buildByRoute())[AgentRoute.SALES];
 
       expect(tools.map((t) => t.name)).toEqual([
         'consultarVendas',

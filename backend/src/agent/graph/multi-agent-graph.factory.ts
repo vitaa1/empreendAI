@@ -46,20 +46,25 @@ export class MultiAgentGraphFactory {
     private readonly specialistFactory: SpecialistGraphFactory,
   ) {}
 
-  // Async por causa do catálogo de tools (o do MCP já vem cacheado do
-  // McpToolsProvider, então não custa round-trip). As três montagens de
-  // subgrafo vão em Promise.all: são independentes entre si, e serializá-las
-  // encadearia três esperas por requisição sem nenhum motivo.
+  // Async por causa do catálogo de tools — montado UMA vez aqui e
+  // particionado por rota, não uma vez por especialista.
+  //
+  // O grafo compilado não é cacheado entre requisições de propósito:
+  // buildSpecialistPrompt embute a data corrente ("Hoje é ..."), que é o que
+  // deixa o modelo resolver "esse mês"/"mês passado". Um grafo cacheado
+  // congelaria essa data e o agente passaria a errar o mês depois da virada
+  // — um bug silencioso e sazonal, pior que o custo de recompilar. Se isso
+  // virar gargalo medido, o caminho é tirar a data do prompt (passá-la no
+  // estado por turno) antes de cachear, não cachear como está.
   async build() {
-    const specialists = await Promise.all(
-      SPECIALIST_ROUTES.map(async (route) => ({
-        route,
-        graph: this.specialistFactory.build(
-          await this.toolsProvider.buildByRoute(route),
-          buildSpecialistPrompt(route),
-        ),
-      })),
-    );
+    const toolsByRoute = await this.toolsProvider.buildByRoute();
+    const specialists = SPECIALIST_ROUTES.map((route) => ({
+      route,
+      graph: this.specialistFactory.build(
+        toolsByRoute[route],
+        buildSpecialistPrompt(route),
+      ),
+    }));
 
     const graph = new StateGraph(MultiAgentAnnotation)
       .addNode(ROUTER_NODE_NAME, createRouterNode(this.llmProvider))

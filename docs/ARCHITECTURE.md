@@ -255,9 +255,16 @@ Usuário ──► [router] ──┬──► [Financeiro] subgrafo ReAct ─�
                             e o seu próprio prompt
 ```
 
-**Por que quebrar.** O gatilho original previsto aqui era "quando o prompt de um único agente ficar grande demais". Sendo honesto, não foi o que aconteceu: o prompt tinha 19 linhas e o agente acertava a tool. As razões reais foram outras — 11 tools é a faixa em que a precisão de seleção começa a cair em modelos flash (e a Fase 4 adicionou mais uma), prompt por domínio permite instruções que só interessam a um especialista sem inflar o contexto dos outros, e **roteamento visível** é um entregável de explicabilidade, um nível acima dos carimbos de tool.
+**Por que quebrar — e o que não é verdade.** O gatilho previsto aqui era "quando o prompt de um único agente ficar grande demais". **Não foi o que aconteceu:** o prompt tinha 19 linhas e o agente vinha acertando a tool. Não há neste repositório nenhum eval, benchmark ou log de erro de seleção que mostre o agente único degradando — então qualquer afirmação do tipo "com N tools a precisão cai" seria invenção, e não vai aparecer aqui.
 
-**Router** (`agent/graph/router.node.ts`): uma chamada de LLM com `withStructuredOutput` sobre um enum Zod — não heurística de palavra-chave, que quebraria em follow-up como "e o mês passado?". Lê as **últimas 4 mensagens** (≈2 turnos) justamente para o follow-up herdar o assunto. Custo: **+1 chamada de LLM por turno** (~200–400ms no flash, prompt curto, sem streaming); zero query nova ao banco.
+As razões honestas são duas, e uma delas é de portfólio:
+
+1. **Demonstrar orquestração multiagente** — é um objetivo declarado do projeto (`CLAUDE.md`: "demonstrar Engenharia de IA em nível profissional"), e router + especialistas é o padrão que se espera ver. Motivo legítimo, desde que dito como é: a arquitetura veio antes da necessidade medida.
+2. **Separação real de responsabilidades** — cada especialista carrega só as tools e as instruções do seu domínio (ex.: a regra de resolver nome→id antes de registrar venda só interessa ao Comercial), e **roteamento visível** é um entregável de explicabilidade, um nível acima dos carimbos de tool.
+
+O caminho para transformar isto numa alegação técnica de verdade seria um golden set de perguntas com a rota/tool esperada, comparando agente único vs. especialistas. Não foi feito. `[Fase 5]`
+
+**Router** (`agent/graph/router.node.ts`): uma chamada de LLM com `withStructuredOutput` sobre um enum Zod — não heurística de palavra-chave, que quebraria em follow-up como "e o mês passado?". Lê as **últimas 4 mensagens** (≈2 turnos) justamente para o follow-up herdar o assunto. Custo: **+1 chamada de LLM por turno**, sem streaming e com prompt curto; zero query nova ao banco. A latência não foi medida — o `router.node.ts` loga `latenciaMs` por decisão em log estruturado, então dá para medir em qualquer execução real em vez de estimar aqui.
 
 **Fallback:** qualquer falha de roteamento (exceção ou payload fora do enum) cai em `ANALYST` com warn, porque `ANALYST` é o único especialista **sem tool de escrita** — uma rota errada pode dar uma resposta ruim, nunca gravar dado errado no negócio do usuário.
 
@@ -265,7 +272,13 @@ Usuário ──► [router] ──┬──► [Financeiro] subgrafo ReAct ─�
 
 **Roteamento visível:** a rota escolhida é persistida em `Message.route` (coluna tipada, não dentro do Json de `toolCalls` — assim também é consultável por SQL para responder "com que frequência cada agente é escolhido?") e chega ao cliente como data part `data-route` do protocolo do Vercel AI SDK. Aparece durante a resposta e sobrevive ao F5.
 
-**Limitação conhecida — salto único.** O router decide uma vez e sai de cena; não há handoff de volta. Uma pergunta que cruza dois domínios é atendida só pelo dominante. A alternativa (supervisor com handoff) custaria 2–4 chamadas de LLM extras por turno, exigiria limite de saltos contra loop e deixaria o grafo bem mais difícil de explicar. Na prática o impacto é menor do que parece, porque `consultarIndicadores` já devolve faturamento, despesa, lucro e margem numa tacada — a pergunta cruzada mais comum ("quanto vendi e quanto gastei?") cai inteira no Financeiro. `[Fase 5+]` se virar problema real.
+**Limitação conhecida — salto único.** O router decide uma vez e sai de cena; não há handoff de volta. Uma pergunta que cruza dois domínios é atendida só pelo dominante.
+
+O caso concreto que aparece numa demo: _"registra essa venda de R$ 50 e me diz se ainda dá pra bater a meta do mês"_ — registrar é `SALES`, a meta é `calcularMeta`, que só existe em `FINANCE` e `ANALYST`. O Comercial vai registrar a venda e, corretamente pelo prompt, dizer que a segunda parte pode ser pedida na sequência. É resposta parcial a uma pergunta natural.
+
+(Note que _"quanto vendi e quanto gastei esse mês?"_ **não** é um caso desses: `consultarIndicadores` devolve faturamento, despesa, lucro e margem de uma vez, então a pergunta cai inteira no Financeiro.)
+
+A alternativa — supervisor com handoff — custaria 2–4 chamadas de LLM extras por turno, exigiria limite de saltos contra loop e deixaria o grafo bem mais difícil de explicar. Trade-off aceito conscientemente. `[Fase 5+]` se virar problema real.
 
 **Armadilha resolvida (vale a menção em entrevista):** a decisão de rota também é uma chamada de LLM, e o `streamEvents` a reportava com os mesmos eventos `on_chat_model_stream` do especialista. O adapter do Vercel AI SDK converte todos em texto, então **a resposta chegava duplicada ao usuário**. A chamada do router leva uma tag própria, passada em `excludeTags` no `streamEvents`, o que filtra no tracer. A tag fica só na chamada do modelo, não no nó: o `on_chain_end` do `router` precisa continuar visível, é dele que a rota é lida.
 
@@ -300,6 +313,8 @@ Conjunto MVP:
 | `GENERAL` | — |
 
 Nomes repetidos entre rotas são intencionais onde o domínio se sobrepõe: exclusividade artificial deixaria o Analista sem como analisar. `buscarConhecimento` fica no Financeiro porque o corpus é todo de gestão financeira (MEI, DAS, limites, fluxo de caixa, precificação) — e o prompt do router manda esse tipo de pergunta para lá, senão o critério de aceite da Fase 3 regrediria para `GENERAL`.
+
+O caso limítrofe é **precificação**: "por quanto devo vender minha coxinha?" soa comercial para o usuário, mas o conteúdo está no corpus financeiro. Mantido em `FINANCE` (um único dono da tool de conhecimento) e resolvido com exemplo explícito no `router_prompt.md`, em vez de duplicar `buscarConhecimento` em `SALES`.
 
 A alocação é um mapa de **nomes**, e as tools MCP são declaradas à parte. É o que permite distinguir os dois motivos de uma tool faltar no catálogo: mcp-server fora do ar é estado esperado e segue em silêncio (a degradação graciosa da Fase 3 continua valendo), qualquer outro nome ausente é erro de digitação no mapa e vira warn. Um teste cobre o caminho inverso — nenhuma tool local pode ficar órfã de rota, senão ela sumiria do agente sem nenhum sinal.
 

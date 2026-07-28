@@ -61,6 +61,12 @@ describe('tapRoute', () => {
     ['payload sem rota', {}],
     ['output nulo', null],
     ['output não-objeto', 'FINANCE'],
+    // AgentRoute é um objeto literal do Prisma client, então `route in
+    // AgentRoute` responde true para tudo que vem de Object.prototype —
+    // "toString" seria aceito como rota e chegaria ao INSERT e à UI.
+    ['nome herdado de Object.prototype', { route: 'toString' }],
+    ['constructor', { route: 'constructor' }],
+    ['hasOwnProperty', { route: 'hasOwnProperty' }],
   ])('não emite rota quando o output é %s', async (_label, output) => {
     const { routes } = await drain([routerEnd(output)]);
 

@@ -39,6 +39,7 @@ function providerThrowing(error: Error): LLMProvider {
 describe('createRouterNode', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -154,6 +155,49 @@ describe('createRouterNode', () => {
 
     const config = invoke.mock.calls[0][1] as { tags?: string[] };
     expect(config?.tags).toContain(ROUTER_STREAM_TAG);
+  });
+
+  // Sem log de sucesso, uma degradação sistêmica de roteamento (todo turno
+  // caindo em ANALYST) seria invisível: as respostas continuariam chegando,
+  // só que sempre pelo agente errado.
+  it('loga a rota escolhida e a latência em log estruturado', async () => {
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const { provider } = providerReturning({ route: AgentRoute.SALES });
+    const node = createRouterNode(provider);
+
+    await node({ messages: [new HumanMessage('vendi 5 coxinhas')] });
+
+    const registro = JSON.parse(log.mock.calls[0][0] as string) as {
+      evento: string;
+      rota: string;
+      fallback: boolean;
+      latenciaMs: number;
+    };
+    expect(registro.evento).toBe('roteamento');
+    expect(registro.rota).toBe(AgentRoute.SALES);
+    expect(registro.fallback).toBe(false);
+    expect(typeof registro.latenciaMs).toBe('number');
+  });
+
+  // O fallback precisa ser distinguível no log: é a diferença entre "o
+  // router escolheu ANALYST" e "o router quebrou e caiu em ANALYST".
+  it('marca fallback: true no log quando cai no ANALYST', async () => {
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const provider = providerThrowing(new Error('API fora do ar'));
+    const node = createRouterNode(provider);
+
+    await node({ messages: [new HumanMessage('oi')] });
+
+    const registro = JSON.parse(log.mock.calls[0][0] as string) as {
+      rota: string;
+      fallback: boolean;
+    };
+    expect(registro.rota).toBe(AgentRoute.ANALYST);
+    expect(registro.fallback).toBe(true);
   });
 
   it('lança erro quando o modelo não suporta saída estruturada', () => {

@@ -32,27 +32,42 @@ const fakeTool = tool(async () => 'resultado da tool', {
 
 interface Harness {
   factory: MultiAgentGraphFactory;
+  /** Stream do modelo COM tools ligadas — só o especialista usa. */
   stream: jest.Mock;
+  /** Stream do modelo cru, sem bindTools — só o nó geral usa. */
+  bareStream: jest.Mock;
+  bindTools: jest.Mock;
   routerInvoke: jest.Mock;
   buildByRoute: jest.Mock;
 }
 
 function buildHarness(routeDecision: AgentRoute, texto = 'resposta'): Harness {
-  const stream = jest
-    .fn()
-    .mockResolvedValue(
-      asyncIterableOf([new AIMessageChunk({ content: texto })]),
-    );
+  // Dois mocks distintos de propósito: é o que permite provar que o nó geral
+  // fala com o modelo SEM tools, em vez de só assumir.
+  const streamOf = () =>
+    jest
+      .fn()
+      .mockResolvedValue(
+        asyncIterableOf([new AIMessageChunk({ content: texto })]),
+      );
+  const stream = streamOf();
+  const bareStream = streamOf();
   const routerInvoke = jest.fn().mockResolvedValue({ route: routeDecision });
+  const bindTools = jest.fn().mockReturnValue({ stream });
 
   const fakeModel = {
-    bindTools: jest.fn().mockReturnValue({ stream }),
+    bindTools,
     withStructuredOutput: jest.fn().mockReturnValue({ invoke: routerInvoke }),
-    stream,
+    stream: bareStream,
   } as unknown as BaseChatModel;
   const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
-  const buildByRoute = jest.fn().mockResolvedValue([fakeTool]);
+  const buildByRoute = jest.fn().mockResolvedValue({
+    [AgentRoute.FINANCE]: [fakeTool],
+    [AgentRoute.SALES]: [fakeTool],
+    [AgentRoute.ANALYST]: [fakeTool],
+    [AgentRoute.GENERAL]: [],
+  });
   const toolsProvider = { buildByRoute } as unknown as ToolsProvider;
 
   return {
@@ -62,6 +77,8 @@ function buildHarness(routeDecision: AgentRoute, texto = 'resposta'): Harness {
       new SpecialistGraphFactory(llmProvider),
     ),
     stream,
+    bareStream,
+    bindTools,
     routerInvoke,
     buildByRoute,
   };
@@ -100,8 +117,12 @@ describe('MultiAgentGraphFactory', () => {
     expect(last.content).toBe('gastou R$ 200');
   });
 
-  it('responde pelo nó geral, sem tool nenhuma, quando a rota é GENERAL', async () => {
-    const { factory, buildByRoute } = buildHarness(
+  // O Geral responde fora do domínio do negócio; se ele chegasse ao modelo
+  // com tools ligadas, uma pergunta casual poderia disparar uma ação real.
+  // Por isso o teste distingue o modelo cru do modelo com bindTools, em vez
+  // de só conferir o texto da resposta.
+  it('responde pelo nó geral falando com o modelo SEM tools ligadas', async () => {
+    const { factory, stream, bareStream } = buildHarness(
       AgentRoute.GENERAL,
       'Ulan Bator.',
     );
@@ -114,8 +135,27 @@ describe('MultiAgentGraphFactory', () => {
 
     const last = result.messages[result.messages.length - 1];
     expect(last.content).toBe('Ulan Bator.');
-    // Nada de tools para o Geral: nem sequer é perguntado ao ToolsProvider.
-    expect(buildByRoute).not.toHaveBeenCalledWith(AgentRoute.GENERAL);
+    expect(bareStream).toHaveBeenCalledTimes(1);
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  // Espelho do teste acima: o especialista SEMPRE fala com o modelo com
+  // tools, nunca com o cru.
+  it('faz o especialista falar com o modelo com tools ligadas', async () => {
+    const { factory, stream, bareStream, bindTools } = buildHarness(
+      AgentRoute.FINANCE,
+    );
+    const graph = await factory.build();
+
+    await graph.invoke(
+      { messages: [new HumanMessage('quanto gastei?')] },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(bareStream).not.toHaveBeenCalled();
+    // Um bind por especialista; o nó geral não entra na conta.
+    expect(bindTools).toHaveBeenCalledTimes(3);
   });
 
   // Fronteira de isolamento multi-tenant: o businessId chega às tools por
@@ -135,18 +175,16 @@ describe('MultiAgentGraphFactory', () => {
     expect(configArg?.configurable?.businessId).toBe('biz-42');
   });
 
-  // Cada especialista só pode receber o próprio subconjunto — é o motivo
-  // de existir da fase inteira.
-  it('pede ao ToolsProvider as tools de cada rota, uma vez por rota', async () => {
+  // Uma chamada só: o catálogo é montado uma vez e particionado por rota.
+  // Com um pedido por especialista, as 9 tools locais eram instanciadas 3x
+  // por mensagem de chat.
+  it('pede o catálogo particionado ao ToolsProvider uma única vez', async () => {
     const { factory, buildByRoute } = buildHarness(AgentRoute.FINANCE);
 
     await factory.build();
 
-    expect(
-      buildByRoute.mock.calls.map(([r]) => r as AgentRoute).sort(),
-    ).toEqual(
-      [AgentRoute.ANALYST, AgentRoute.FINANCE, AgentRoute.SALES].sort(),
-    );
+    expect(buildByRoute).toHaveBeenCalledTimes(1);
+    expect(buildByRoute).toHaveBeenCalledWith();
   });
 
   it('não chama o modelo do especialista quando o router ainda não decidiu', async () => {

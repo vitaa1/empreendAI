@@ -109,13 +109,28 @@ export class ToolsProvider {
     return [...localTools, ...mcpTools];
   }
 
-  // Subconjunto de um especialista. Não custa round-trip nenhum: o catálogo
-  // MCP já vem cacheado do McpToolsProvider, e o resto é montagem em memória.
-  async buildByRoute(route: AgentRoute): Promise<StructuredToolInterface[]> {
+  // Catálogo completo particionado por especialista, de uma vez só.
+  //
+  // Devolve o mapa inteiro (e não uma rota por chamada) porque o único
+  // consumidor — o grafo multiagente — sempre precisa de todas: com um
+  // método por rota, o catálogo era remontado uma vez para cada uma, ou
+  // seja, as 9 tools locais eram instanciadas 3x por mensagem de chat.
+  async buildByRoute(): Promise<Record<AgentRoute, StructuredToolInterface[]>> {
     const catalog = new Map(
       (await this.build()).map((tool) => [tool.name, tool]),
     );
 
+    const byRoute = {} as Record<AgentRoute, StructuredToolInterface[]>;
+    for (const route of Object.values(AgentRoute)) {
+      byRoute[route] = this.selectTools(route, catalog);
+    }
+    return byRoute;
+  }
+
+  private selectTools(
+    route: AgentRoute,
+    catalog: Map<string, StructuredToolInterface>,
+  ): StructuredToolInterface[] {
     const tools: StructuredToolInterface[] = [];
     for (const name of TOOLS_BY_ROUTE[route]) {
       const tool = catalog.get(name);
@@ -132,7 +147,6 @@ export class ToolsProvider {
         );
       }
     }
-
     return tools;
   }
 }
