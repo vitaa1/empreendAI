@@ -1,6 +1,11 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
-import { Conversation, Message, MessageRole } from '@prisma/client';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Conversation, Message, MessageRole, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { PersistedToolCall } from './tool-call-collector';
 
 @Injectable()
 export class ConversationsService {
@@ -39,11 +44,39 @@ export class ConversationsService {
     });
   }
 
+  // Variante do loadHistory para o endpoint REST: enquanto o loadHistory
+  // devolve [] silenciosamente (o fluxo de chat já validou a posse antes,
+  // no ensureConversation), aqui o cliente precisa distinguir "conversa não
+  // existe" de "conversa não é sua" para se recuperar. 403 no caso alheio é
+  // a convenção já usada no ensureConversation, e a mitigação registrada é
+  // o id ser UUID v4 (não adivinhável — ver ChatRequestDto).
+  // Uma consulta só (include em vez de findUnique + findMany); o índice
+  // [conversationId, createdAt] já cobre a ordenação.
+  async getMessages(
+    businessId: string,
+    conversationId: string,
+  ): Promise<Message[]> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Conversa não encontrada');
+    }
+    if (conversation.businessId !== businessId) {
+      throw new ForbiddenException('Esta conversa não pertence a este negócio');
+    }
+
+    return conversation.messages;
+  }
+
   async appendMessage(
     businessId: string,
     conversationId: string,
     role: MessageRole,
     content: string,
+    toolCalls?: PersistedToolCall[] | null,
   ): Promise<Message> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, businessId },
@@ -52,7 +85,16 @@ export class ConversationsService {
       throw new ForbiddenException('Esta conversa não pertence a este negócio');
     }
     return this.prisma.message.create({
-      data: { conversationId, role, content },
+      data: {
+        conversationId,
+        role,
+        content,
+        // Omitido (não null explícito) quando o turno não usou tool: mantém
+        // a coluna no default e evita gravar "[]" à toa.
+        ...(toolCalls?.length
+          ? { toolCalls: toolCalls as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
     });
   }
 }

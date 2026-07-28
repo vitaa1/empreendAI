@@ -280,15 +280,12 @@ Conjunto MVP:
 Exemplo de assinatura (TypeScript / LangChain):
 
 ```ts
-tool(
-  async ({ mes }, config) => financeService.indicadores(config.businessId, mes),
-  {
-    name: "consultarIndicadores",
-    description:
-      "Retorna faturamento, despesas, lucro e margem de um mês. Use quando o usuário perguntar sobre desempenho, lucro ou metas.",
-    schema: z.object({ mes: z.string().describe("YYYY-MM") }),
-  },
-);
+tool(async ({ mes }, config) => financeService.indicadores(config.businessId, mes), {
+  name: 'consultarIndicadores',
+  description:
+    'Retorna faturamento, despesas, lucro e margem de um mês. Use quando o usuário perguntar sobre desempenho, lucro ou metas.',
+  schema: z.object({ mes: z.string().describe('YYYY-MM') }),
+});
 ```
 
 ---
@@ -374,7 +371,7 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 
 1. **Explicação de decisões** — mostrar tools usadas. _Quase grátis_ (já logamos). Alto impacto de portfólio.
 2. **Sugestões proativas** — alerta de estoque baixo / caixa negativo. Uma query + um card. `[Fase 3]`
-3. **Memória de conversas** — já temos `Conversation`/`Message`. `[Fase 3]`
+3. **Memória de conversas** — entregue na Fase 3: a conversa (texto **e** carimbos das tools) sobrevive ao recarregamento da página. **Limitação conhecida:** o frontend guarda um único `conversationId` no `localStorage` e o logout o apaga — necessário para que outro usuário no mesmo navegador não herde a conversa e receba 403 em toda mensagem. Consequência: ao relogar, mesmo o próprio dono começa uma conversa nova, e as anteriores (que continuam no banco, íntegras) ficam inacessíveis pela interface. Duas saídas, nesta ordem de custo: guardar o id **por usuário** (`conversationId:<userId>`, resolve o relogin sem abrir vazamento) ou uma **lista de conversas** na lateral + endpoint de listagem, que torna o problema irrelevante. `[Fase 4/5]`
 4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. `[Fase 4]`
 5. **Modo simulação** — "e se eu aumentar preços 10%?". Roda cálculo sem persistir. `[Fase 4]`
 6. **Tarefas agendadas** — relatório diário/semanal. `[Fase 4]`
@@ -401,9 +398,10 @@ Router + agentes Financeiro/Comercial/Analista. Upload de documentos, simulaçã
 **Fase 5 — Robustez**
 Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa, README profissional, deploy. Itens nomeados (dívidas registradas nas fases anteriores):
 
-- **Observabilidade do agente** — gravar `Message.toolCalls` (`{ tool, args, resultSummary, latencyMs }` por turno) e logar a latência do LLM; a coluna existe desde a Fase 2, mas nada escreve nela.
+- **Observabilidade do agente** — ~~gravar `Message.toolCalls`~~ (feito na Fase 3: nome, argumentos, resultado e latência de cada tool são persistidos e alimentam os carimbos após recarregar a página). Falta ainda **logar a latência do LLM** e os tokens de entrada/saída (`usage_metadata`, que o `AIMessage` do LangChain já expõe).
 - **Filtro de exceção global + exceções customizadas** — hoje só o caminho do stream do agente loga erros; exceções inesperadas viram 500 sem log estruturado.
 - **Endurecer autenticação no frontend** — JWT em `localStorage` foi decisão consciente da Fase 2 (simplicidade); avaliar cookie httpOnly + refresh token.
+- **Rate limiting** (`@nestjs/throttler`) — prioridade em `/agent/chat` (custo de LLM por requisição) e `/agent/conversations/:id/messages`: este último responde 403 para conversa de outro negócio e 404 para inexistente, e hoje a única barreira contra sondagem é a entropia do UUID v4. Vale junto reavaliar se o par 403/404 deve virar 404 em ambos os casos — o frontend usa a distinção para trocar de conversa antes de falhar, então a mudança tem custo de UX.
 
 Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um projeto de portfólio honesto e funcional.
 

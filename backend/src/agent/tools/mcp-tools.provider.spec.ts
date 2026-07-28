@@ -68,7 +68,13 @@ async function startFixtureServer(
       });
       await mcpServer.connect(transport);
       await transport.handleRequest(req, res, body);
-    })();
+      // .catch obrigatório: os testes fecham o cliente MCP no meio de uma
+      // requisição em voo (é o cenário de shutdown que eles exercitam), e
+      // isso aborta a conexão. Sem o catch, a leitura do corpo rejeita com
+      // ECONNRESET, vira unhandled rejection e o Node 22 derruba o processo
+      // inteiro do Jest — a suíte aparece como PASS e logo depois o
+      // processo morre. Mesmo motivo do catch em mcp-server/src/http.ts.
+    })().catch(() => undefined);
   });
 
   await new Promise<void>((resolve) => {
