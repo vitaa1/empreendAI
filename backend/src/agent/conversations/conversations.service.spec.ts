@@ -147,6 +147,63 @@ describe('ConversationsService', () => {
       });
     });
 
+    it('persiste o rastro das tools quando o turno usou alguma', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+      });
+      prisma.message.create.mockResolvedValue({});
+      const toolCalls = [
+        {
+          toolCallId: 'call-1',
+          toolName: 'consultarIndicadores',
+          input: {},
+          output: {},
+        },
+      ];
+
+      await service.appendMessage(
+        'biz-1',
+        'conv-1',
+        MessageRole.ASSISTANT,
+        'resposta',
+        toolCalls,
+      );
+
+      expect(prisma.message.create).toHaveBeenCalledWith({
+        data: {
+          conversationId: 'conv-1',
+          role: MessageRole.ASSISTANT,
+          content: 'resposta',
+          toolCalls,
+        },
+      });
+    });
+
+    it('não grava toolCalls quando o turno não usou tool', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+      });
+      prisma.message.create.mockResolvedValue({});
+
+      await service.appendMessage(
+        'biz-1',
+        'conv-1',
+        MessageRole.ASSISTANT,
+        'resposta',
+        null,
+      );
+
+      expect(prisma.message.create).toHaveBeenCalledWith({
+        data: {
+          conversationId: 'conv-1',
+          role: MessageRole.ASSISTANT,
+          content: 'resposta',
+        },
+      });
+    });
+
     it('lança ForbiddenException quando a conversa não pertence ao negócio informado', async () => {
       prisma.conversation.findFirst.mockResolvedValue(null);
 

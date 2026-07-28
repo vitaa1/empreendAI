@@ -176,6 +176,8 @@ describe('AgentService', () => {
       'conv-1',
       MessageRole.ASSISTANT,
       'Resposta final',
+      // null: turno sem tool nenhuma não grava rastro.
+      null,
     );
   });
 
@@ -221,6 +223,52 @@ describe('AgentService', () => {
     );
 
     loggerErrorSpy.mockRestore();
+  });
+
+  it('persiste o rastro das tools do turno junto da resposta do assistente', async () => {
+    // É o que permite os carimbos voltarem depois de um F5: sem isso, o
+    // histórico recarrega só com texto e as tools executadas somem da tela.
+    toUIMessageStream.mockReturnValue(
+      streamOf([
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'registrarVenda',
+          input: { itens: [{ produtoId: 'p1', quantidade: 5 }] },
+        },
+        {
+          type: 'tool-output-available',
+          toolCallId: 'call-1',
+          // Formato real em runtime: instância viva de ToolMessage, cujo
+          // content é a serialização do retorno da tool.
+          output: { content: JSON.stringify({ total: 32.5 }) },
+        },
+        { type: 'text-delta', delta: 'Venda registrada.' },
+      ]),
+    );
+
+    const service = buildService();
+    const result = await service.streamChat('biz-1', 'conv-1', [
+      buildUserMessage('vendi 5 coxinhas'),
+    ]);
+    await readAllChunks(result);
+
+    expect(conversationsService.appendMessage).toHaveBeenNthCalledWith(
+      2,
+      'biz-1',
+      'conv-1',
+      MessageRole.ASSISTANT,
+      'Venda registrada.',
+      [
+        expect.objectContaining({
+          toolCallId: 'call-1',
+          toolName: 'registrarVenda',
+          // O output persistido é o já normalizado (objeto de negócio), não
+          // o wire format cru do LangChain.
+          output: { total: 32.5 },
+        }),
+      ],
+    );
   });
 
   it('desembrulha o output bruto do LangChain nos chunks de tool-output-available antes de repassar ao cliente', async () => {

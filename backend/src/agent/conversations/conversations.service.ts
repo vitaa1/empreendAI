@@ -3,8 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Conversation, Message, MessageRole } from '@prisma/client';
+import { Conversation, Message, MessageRole, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { PersistedToolCall } from './tool-call-collector';
 
 @Injectable()
 export class ConversationsService {
@@ -75,6 +76,7 @@ export class ConversationsService {
     conversationId: string,
     role: MessageRole,
     content: string,
+    toolCalls?: PersistedToolCall[] | null,
   ): Promise<Message> {
     const conversation = await this.prisma.conversation.findFirst({
       where: { id: conversationId, businessId },
@@ -83,7 +85,16 @@ export class ConversationsService {
       throw new ForbiddenException('Esta conversa não pertence a este negócio');
     }
     return this.prisma.message.create({
-      data: { conversationId, role, content },
+      data: {
+        conversationId,
+        role,
+        content,
+        // Omitido (não null explícito) quando o turno não usou tool: mantém
+        // a coluna no default e evita gravar "[]" à toa.
+        ...(toolCalls?.length
+          ? { toolCalls: toolCalls as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
     });
   }
 }

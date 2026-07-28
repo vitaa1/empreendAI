@@ -17,6 +17,7 @@ import {
 } from './conversations/message.mapper';
 import { buildSystemPrompt } from '../prompts/system-prompt';
 import { normalizeToolOutput } from './tool-output.mapper';
+import { ToolCallCollector } from './conversations/tool-call-collector';
 
 const GENERIC_ERROR_MESSAGE = 'Ocorreu um erro ao processar sua mensagem.';
 
@@ -89,6 +90,10 @@ export class AgentService {
     // os chunks — inclusive um eventual chunk de erro).
     let assistantText = '';
     let hadError = false;
+    // Acumula o rastro das tools deste turno (nome, argumentos, resultado,
+    // latência). Vai para Message.toolCalls e é o que devolve os carimbos
+    // ao frontend depois de um recarregamento.
+    const toolCalls = new ToolCallCollector();
 
     return uiStream.pipeThrough(
       new TransformStream<UIMessageChunk, UIMessageChunk>({
@@ -96,11 +101,18 @@ export class AgentService {
           if (chunk.type === 'text-delta') {
             assistantText += chunk.delta;
           }
+          if (chunk.type === 'tool-input-available') {
+            toolCalls.record(chunk);
+          }
+          if (chunk.type === 'tool-output-error') {
+            toolCalls.record(chunk);
+          }
           if (chunk.type === 'tool-output-available') {
-            controller.enqueue({
-              ...chunk,
-              output: normalizeToolOutput(chunk.output),
-            });
+            // Registra o output já normalizado — o mesmo objeto de negócio
+            // que vai ao cliente, nunca o wire format cru do LangChain.
+            const output = normalizeToolOutput(chunk.output);
+            toolCalls.record({ ...chunk, output });
+            controller.enqueue({ ...chunk, output });
             return;
           }
           if (chunk.type === 'error') {
@@ -126,6 +138,7 @@ export class AgentService {
             conversationId,
             MessageRole.ASSISTANT,
             assistantText,
+            toolCalls.toJson(),
           );
         },
       }),

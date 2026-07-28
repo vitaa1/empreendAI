@@ -14,7 +14,7 @@ const EMAIL_B = 'e2e-historico-b@empreendai.com';
 interface UIMessageResponse {
   id: string;
   role: string;
-  parts: { type: string; text: string }[];
+  parts: Record<string, unknown>[];
 }
 
 describe('Histórico da conversa (e2e)', () => {
@@ -53,6 +53,15 @@ describe('Histórico da conversa (e2e)', () => {
         conversationId,
         role: MessageRole.ASSISTANT,
         content: 'Você vendeu R$ 100,00.',
+        toolCalls: [
+          {
+            toolCallId: 'call-1',
+            toolName: 'consultarIndicadores',
+            input: { mes: '2026-07' },
+            output: { grossRevenue: 100 },
+            latencyMs: 42,
+          },
+        ],
         createdAt: new Date('2026-07-27T10:00:05Z'),
       },
     });
@@ -100,6 +109,23 @@ describe('Histórico da conversa (e2e)', () => {
     ]);
     // id persistido (não gerado na resposta): sobrevive a recarregamentos.
     expect(messages[0].id).toEqual(expect.any(String));
+  });
+
+  it('devolve os carimbos das tools junto do texto (sobrevivem ao recarregamento)', async () => {
+    const response = await getHistory(tokenA, conversationId).expect(200);
+    const [, assistant] = response.body as UIMessageResponse[];
+
+    expect(assistant.parts).toEqual([
+      {
+        type: 'dynamic-tool',
+        toolName: 'consultarIndicadores',
+        toolCallId: 'call-1',
+        state: 'output-available',
+        input: { mes: '2026-07' },
+        output: { grossRevenue: 100 },
+      },
+      { type: 'text', text: 'Você vendeu R$ 100,00.' },
+    ]);
   });
 
   it('responde 403 quando a conversa é de outro negócio', async () => {
