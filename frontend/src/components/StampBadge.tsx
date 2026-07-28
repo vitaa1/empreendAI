@@ -20,26 +20,59 @@ const VARIANT_CLASSES = {
   neutro: 'border-carimbo text-carimbo',
 } as const;
 
-// Só as tools de escrita têm um valor monetário único que faça sentido
-// mostrar no carimbo — cada uma delas devolve o valor num campo diferente
-// (registrarVenda soma os itens em "total"; despesa/receita são um único
-// lançamento em "amount"). Tools de consulta também têm campos chamados
-// "total" (ex.: contagem de itens paginados), que não são dinheiro — por
-// isso a extração é restrita por nome de tool, não por nome de campo.
+const MONTH_NAMES = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+function money(value: unknown): string | null {
+  if (typeof value !== 'number') return null;
+  return `R$ ${value.toFixed(2).replace('.', ',')}`;
+}
+
+// Tabela própria em vez de Intl sobre um Date: montar Date a partir de
+// "YYYY-MM" reintroduz fuso horário num dado que não tem hora nenhuma, e
+// "2026-07" viraria junho em qualquer fuso a oeste de Greenwich.
+function month(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const name = MONTH_NAMES[Number(match[2]) - 1];
+  return name ? `${name}/${match[1]}` : null;
+}
+
+// O detalhe do carimbo é por tool, não por nome de campo: tools de consulta
+// também têm um campo "total" (contagem de itens paginados) que não é
+// dinheiro, e mostrá-lo como R$ seria um erro de leitura para o usuário.
+//
+// As de consulta mostram o mês porque, sem isso, o Analista comparando três
+// meses empilha três carimbos idênticos — foi o que apareceu na validação
+// manual da Fase 4 e não dava para saber o que cada um tinha consultado.
+//
 // O backend (agent.service.ts) já desembrulha o output bruto do LangChain
 // antes de chegar aqui — este componente só lê o objeto de negócio real.
-const MONETARY_FIELD_BY_TOOL: Record<string, 'total' | 'amount'> = {
-  registrarVenda: 'total',
-  registrarReceita: 'amount',
-  registrarDespesa: 'amount',
+const DETAIL_BY_TOOL: Record<string, (output: Record<string, unknown>) => string | null> = {
+  registrarVenda: (output) => money(output.total),
+  registrarReceita: (output) => money(output.amount),
+  registrarDespesa: (output) => money(output.amount),
+  consultarIndicadores: (output) => month(output.month),
+  calcularMeta: (output) => month(output.month),
 };
 
 function extractDetail(toolName: string, output: unknown): string | null {
-  const field = MONETARY_FIELD_BY_TOOL[toolName];
-  if (!field || typeof output !== 'object' || output === null) return null;
-  const value = (output as Record<string, unknown>)[field];
-  if (typeof value !== 'number') return null;
-  return `R$ ${value.toFixed(2).replace('.', ',')}`;
+  const extract = DETAIL_BY_TOOL[toolName];
+  if (!extract || typeof output !== 'object' || output === null) return null;
+  return extract(output as Record<string, unknown>);
 }
 
 export function StampBadge({ part }: { part: DynamicToolUIPart }) {

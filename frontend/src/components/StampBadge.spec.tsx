@@ -49,6 +49,62 @@ describe('StampBadge', () => {
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 
+  // Sem isto, o Analista comparando três meses empilha três carimbos
+  // idênticos e o usuário não tem como saber o que cada um consultou.
+  it('mostra o mês consultado nas tools de indicadores', () => {
+    render(
+      <StampBadge
+        part={toolPart({
+          toolName: 'consultarIndicadores',
+          output: { month: '2026-07', grossRevenue: 259 },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('julho/2026')).toBeInTheDocument();
+  });
+
+  it('mostra o mês também no cálculo de meta', () => {
+    render(
+      <StampBadge
+        part={toolPart({
+          toolName: 'calcularMeta',
+          output: { month: '2026-12', targetRevenue: 5000 },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('dezembro/2026')).toBeInTheDocument();
+  });
+
+  it('omite o detalhe quando o mês vem em formato inesperado', () => {
+    render(
+      <StampBadge
+        part={toolPart({
+          toolName: 'consultarIndicadores',
+          output: { month: 'julho' },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('INDICADORES CONSULTADOS')).toBeInTheDocument();
+    expect(screen.queryByText(/julho\//)).not.toBeInTheDocument();
+  });
+
+  it('não mostra detalhe enquanto a tool ainda está executando', () => {
+    render(
+      <StampBadge
+        part={toolPart({
+          toolName: 'consultarIndicadores',
+          state: 'input-available',
+          output: undefined,
+        })}
+      />,
+    );
+
+    expect(screen.queryByText(/\/2026/)).not.toBeInTheDocument();
+  });
+
   it('mostra estado de erro com a mensagem, sem o rótulo da tool', () => {
     render(
       <StampBadge
