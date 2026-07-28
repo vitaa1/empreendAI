@@ -1,0 +1,18 @@
+{
+  "mei-e-das": {
+    "source": "Portal do Empreendedor e Receita Federal (Simples Nacional)",
+    "sourceUrl": "https://www.gov.br/empresas-e-negocios/pt-br/empreendedor"
+  },
+  "limites-de-faturamento": {
+    "source": "Portal do Empreendedor",
+    "sourceUrl": "https://www.gov.br/empresas-e-negocios/pt-br/empreendedor"
+  },
+  "fluxo-de-caixa": {
+    "source": "Sebrae",
+    "sourceUrl": "https://www.sebrae.com.br"
+  },
+  "precificacao": {
+    "source": "Sebrae",
+    "sourceUrl": "https://www.sebrae.com.br"
+  }
+}

@@ -9,6 +9,7 @@ const TOOL_LABELS: Record<string, { label: string; variant: 'credito' | 'debito'
   consultarProdutos: { label: 'PRODUTOS CONSULTADOS', variant: 'neutro' },
   consultarClientes: { label: 'CLIENTES CONSULTADOS', variant: 'neutro' },
   calcularMeta: { label: 'META CALCULADA', variant: 'neutro' },
+  buscarConhecimento: { label: 'CONHECIMENTO CONSULTADO', variant: 'neutro' },
 };
 
 const VARIANT_CLASSES = {

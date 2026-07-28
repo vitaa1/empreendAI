@@ -397,7 +397,11 @@ pgvector + ingestão + tool de conhecimento. MCP server com 2–3 tools. Sugest�
 Router + agentes Financeiro/Comercial/Analista. Upload de documentos, simulação, agendamento. → _Critério: roteamento visível + 1–2 diferenciais avançados._
 
 **Fase 5 — Robustez**
-Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa, README profissional, deploy.
+Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa, README profissional, deploy. Itens nomeados (dívidas registradas nas fases anteriores):
+
+- **Observabilidade do agente** — gravar `Message.toolCalls` (`{ tool, args, resultSummary, latencyMs }` por turno) e logar a latência do LLM; a coluna existe desde a Fase 2, mas nada escreve nela.
+- **Filtro de exceção global + exceções customizadas** — hoje só o caminho do stream do agente loga erros; exceções inesperadas viram 500 sem log estruturado.
+- **Endurecer autenticação no frontend** — JWT em `localStorage` foi decisão consciente da Fase 2 (simplicidade); avaliar cookie httpOnly + refresh token.
 
 Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um projeto de portfólio honesto e funcional.
 
