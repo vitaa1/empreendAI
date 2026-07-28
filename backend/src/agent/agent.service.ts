@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { AgentRoute, MessageRole } from '@prisma/client';
+import { IterableReadableStream } from '@langchain/core/utils/stream';
 // `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
 // backend compila como CJS — import estático quebra o build (TS1479).
 // Os tipos são apagados na compilação, então só as chamadas em runtime
@@ -79,10 +80,18 @@ export class AgentService {
     // descartaria. O tap a colhe antes dele e o transform abaixo a injeta
     // no stream como data part.
     let route: AgentRoute | null = null;
+    // O gerador vira ReadableStream porque o tipo declarado do adapter só
+    // admite AsyncIterable<AIMessageChunk> ou ReadableStream, e um gerador de
+    // StreamEvent não é nenhum dos dois (em runtime ele aceita qualquer async
+    // iterable — só a tipagem é mais estreita que o contrato real). É o mesmo
+    // utilitário que o próprio LangGraph usa para devolver streamEvents, então
+    // o que chega ao adapter tem exatamente a forma de antes — e sem cast.
     const uiStream = toUIMessageStream(
-      tapRoute(graphStream, (chosen) => {
-        route = chosen;
-      }),
+      IterableReadableStream.fromAsyncGenerator(
+        tapRoute(graphStream, (chosen) => {
+          route = chosen;
+        }),
+      ),
     );
 
     // Não usamos a opção `onFinal` do toUIMessageStream: a lib chama onFinal
