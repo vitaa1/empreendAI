@@ -2,7 +2,7 @@ import { HttpException, Logger } from '@nestjs/common';
 
 const logger = new Logger('AgentTools');
 
-const GENERIC_ERROR_MESSAGE = 'Não foi possível completar a ação.';
+export const GENERIC_TOOL_ERROR_MESSAGE = 'Não foi possível completar a ação.';
 
 // O ToolNode do LangGraph converte qualquer exceção lançada por uma tool
 // em uma ToolMessage de erro que volta pro histórico da conversa — e o
@@ -21,6 +21,6 @@ export async function runToolSafely<T>(fn: () => Promise<T>): Promise<T> {
       throw error;
     }
     logger.error(error);
-    throw new Error(GENERIC_ERROR_MESSAGE);
+    throw new Error(GENERIC_TOOL_ERROR_MESSAGE);
   }
 }

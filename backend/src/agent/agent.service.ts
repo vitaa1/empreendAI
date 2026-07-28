@@ -64,7 +64,7 @@ export class AgentService {
     const { toBaseMessages, toUIMessageStream } =
       await import('@ai-sdk/langchain');
     const [humanMessage] = await toBaseMessages([lastMessage]);
-    const graph = this.graphFactory.build(this.toolsProvider.build());
+    const graph = this.graphFactory.build(await this.toolsProvider.build());
     const systemMessage = new SystemMessage(buildSystemPrompt());
     const graphStream = graph.streamEvents(
       {
