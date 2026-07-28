@@ -68,6 +68,26 @@ describe('RAG search (e2e)', () => {
     await prisma.$executeRaw`DELETE FROM "KnowledgeChunk" WHERE "docSlug" = ${DOC_SLUG}`;
   });
 
+  // Guarda de processo, não de comportamento: o índice HNSW é criado por SQL
+  // manual (o Prisma não sabe declarar HNSW no schema.prisma), então ele
+  // aparece como índice "sobrando" para o Prisma, que propõe um DROP dele em
+  // TODA migration gerada daqui pra frente. Isso já aconteceu de verdade na
+  // Fase 4 e passou despercebido até alguém olhar o SQL. Sem este teste, uma
+  // migration futura com o DROP esquecido dentro entra na main sem nada ficar
+  // vermelho — a busca continuaria correta (só que em seq scan), e a perda de
+  // desempenho só apareceria com o corpus grande, longe do commit que causou.
+  it('mantém o índice HNSW da coluna embedding (migration não pode dropá-lo)', async () => {
+    const [index] = await prisma.$queryRaw<{ indexdef: string }[]>`
+      SELECT indexdef FROM pg_indexes
+      WHERE tablename = 'KnowledgeChunk'
+        AND indexname = 'KnowledgeChunk_embedding_hnsw_idx'
+    `;
+
+    expect(index).toBeDefined();
+    expect(index.indexdef).toContain('hnsw');
+    expect(index.indexdef).toContain('vector_cosine_ops');
+  });
+
   it('retorna chunks dentro do threshold e exclui os que estão fora', async () => {
     await insertChunk('Fixture Perto', NEAR_EMBEDDING);
     await insertChunk('Fixture Longe', FAR_EMBEDDING);
