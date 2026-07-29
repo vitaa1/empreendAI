@@ -10,7 +10,13 @@ export interface GraphEvent {
 }
 
 export interface LlmCallInfo {
-  /** Nó do grafo que fez a chamada (metadata.langgraph_node), ou null se ausente. */
+  // Nome do nó (metadata.langgraph_node), ou null se ausente. Para os
+  // especialistas de domínio (finance/sales/analyst) isso é SEMPRE "agent"
+  // — o nome do nó interno do subgrafo ReAct (specialist-graph.factory.ts),
+  // não a rota: o LangGraph reseta langgraph_node a cada nível de subgrafo
+  // (merge raso de config), então o nome do nó pai nunca chega até aqui.
+  // Quem quiser saber qual especialista fez a chamada precisa cruzar com a
+  // rota decidida pelo router no mesmo turno (é o que agent.service.ts faz).
   node: string | null;
   /** Nome do modelo (metadata.ls_model_name), ou null se ausente. */
   model: string | null;

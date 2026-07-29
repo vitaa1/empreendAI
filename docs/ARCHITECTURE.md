@@ -383,7 +383,12 @@ JWT (access curto + refresh). Guard do NestJS injeta `businessId` no contexto �
 
 ## 11. Observabilidade
 
-Cada turno do agente registra: modelo, tokens (in/out), custo estimado, tools chamadas + args, latência, erro. Guardar no `Message.toolCalls` (Json) e/ou em log estruturado. Isso alimenta o diferencial de **"explicação das decisões"** (mostrar na UI qual tool foi usada e por quê).
+**Entregue na Fase 5** (`agent/graph/graph-tap.ts` + `agent.service.ts`): cada chamada de LLM do especialista/geral gera um log estruturado `{evento:'llm_call', no, rota, conversationId, modelo, latenciaMs, tokensEntrada, tokensSaida}` — pareado por `run_id` a partir de `on_chat_model_start`/`on_chat_model_end` do `streamEvents`. Tools (nome, args, resultado, latência) continuam persistidas em `Message.toolCalls` (Fase 3) e alimentam os carimbos da UI — o diferencial de "explicação das decisões" já estava coberto antes desta fase.
+
+**Limitações conhecidas, documentadas na revisão da Fase 5:**
+- `no` vem de `metadata.langgraph_node`, que o LangGraph reseta a cada nível de subgrafo — para os especialistas de domínio (finance/sales/analyst) isso é **sempre** `"agent"` (o nó interno do loop ReAct), nunca o nome da rota. É por isso que o log também carrega `rota`, cruzada da mesma variável que o carimbo de rota usa — o router sempre decide antes de qualquer chamada de especialista, então ela nunca é nula nesse ponto.
+- A chamada de LLM do **router** nunca aparece como `llm_call`: ela é excluída do `streamEvents` via `excludeTags` (necessário para não duplicar a resposta do especialista no chat — ver §5.2), e essa exclusão filtra também `on_chat_model_start/end`, não só os chunks de streaming. `router.node.ts` loga sua própria latência, mas não tokens. Consequência: o consumo total de tokens de um turno é subestimado em exatamente essa chamada. Capturar isso exigiria ler o `AIMessage` bruto por trás do `withStructuredOutput` (hoje só o objeto já parseado é usado) — avaliado e adiado por custar uma mudança maior de tipo em `router.node.ts` para um ganho ainda não priorizado.
+- Custo estimado em R$/USD não é calculado — só tokens brutos. Calcular custo exigiria uma tabela de preço por modelo, hoje fora de escopo.
 
 ---
 

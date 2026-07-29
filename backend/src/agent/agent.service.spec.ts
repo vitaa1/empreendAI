@@ -270,14 +270,24 @@ describe('AgentService', () => {
           }),
       );
 
-    it('loga nó, modelo, latência e tokens de cada chamada de LLM', async () => {
+    // Achado da revisão: metadata.langgraph_node SEMPRE vem "agent" para os
+    // especialistas de domínio — é o nome do nó interno do subgrafo ReAct
+    // (specialist-graph.factory.ts), não a rota. O LangGraph reseta essa
+    // chave a cada nível de subgrafo (merge raso de config), então "finance"
+    // como fixture aqui seria um cenário que nunca acontece de verdade.
+    it('loga nó, modelo, latência, tokens, rota e conversa de cada chamada de LLM', async () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
       graphEventsOf([
+        {
+          event: 'on_chain_end',
+          name: 'router',
+          data: { output: { route: AgentRoute.FINANCE } },
+        },
         {
           event: 'on_chat_model_start',
           run_id: 'run-1',
           metadata: {
-            langgraph_node: 'finance',
+            langgraph_node: 'agent',
             ls_model_name: 'gemini-flash-latest',
           },
         },
@@ -308,9 +318,15 @@ describe('AgentService', () => {
       );
       expect(call).toBeDefined();
       const parsed = JSON.parse(call![0] as string) as Record<string, unknown>;
+      // "no" continua "agent" (é o nome real do nó) — quem identifica o
+      // especialista é "rota", cruzada da mesma variável que o carimbo de
+      // rota já usa (route só fica disponível depois que o router decide,
+      // e isso sempre acontece antes de qualquer chamada de especialista).
       expect(parsed).toEqual({
         evento: 'llm_call',
-        no: 'finance',
+        no: 'agent',
+        rota: AgentRoute.FINANCE,
+        conversationId: 'conv-1',
         modelo: 'gemini-flash-latest',
         latenciaMs: expect.any(Number),
         tokensEntrada: 120,

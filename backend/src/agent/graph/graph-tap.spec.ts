@@ -119,7 +119,12 @@ describe('tapGraph', () => {
   describe('chamadas de LLM (tokens e latência)', () => {
     // ls_model_name e langgraph_node são chaves de metadata reais do
     // @langchain/core e do @langchain/langgraph respectivamente — não
-    // inventadas para o teste (ver comentário em graph-tap.ts).
+    // inventadas para o teste (ver comentário em graph-tap.ts). Os VALORES
+    // de node usados aqui ('finance', 'sales' etc.) são sintéticos, só para
+    // testar o pareamento/extração do tapGraph em isolamento — na prática o
+    // LangGraph real sempre manda "agent" para os especialistas de domínio
+    // (ver o comentário em LlmCallInfo.node); esse teste não afirma o
+    // contrário, só não depende disso para verificar a lógica local.
     function llmStart(runId: string, node: string, model: string): GraphEvent {
       return {
         event: 'on_chat_model_start',
