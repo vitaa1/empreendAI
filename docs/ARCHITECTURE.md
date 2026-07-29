@@ -416,6 +416,12 @@ empreendai/
 
 Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado com propósito, variáveis e exemplos.
 
+**Armadilha do npm workspaces com o hoisting do NestJS.** `@nestjs/core` carrega o adapter HTTP com um `require('@nestjs/platform-express')` cru, resolvido a partir da própria localização do arquivo do `@nestjs/core` — não do cwd do processo. Isso é inofensivo enquanto `core` e `platform-express` ficam no mesmo `node_modules` (hoisted juntos ou aninhados juntos em `backend/node_modules`). Adicionar `@nestjs/throttler` na Fase 5 (que tem `@nestjs/core` como peerDependency) fez o npm hoistear `@nestjs/core` para a raiz do monorepo, mas `@nestjs/platform-express` — usado só pelo backend — continuou aninhado em `backend/node_modules`: o `require` interno do core parou de achá-lo, e a aplicação morria ao subir com `No driver (HTTP) has been selected`.
+
+**Por que isso não aparece nos testes:** Jest tem resolução de módulo própria (mais tolerante a hoisting inconsistente) e passa por cima do bug — só `node dist/main.js` puro (exatamente como o Dockerfile roda em produção) expõe o problema. Verificado batendo de frente: os 325 unitários e 56 e2e continuavam verdes com o container quebrado.
+
+**Correção:** `@nestjs/platform-express` fixado também no `package.json` da raiz (mesma versão do `backend/package.json`), forçando o npm a hoisteá-lo para o mesmo nível de `@nestjs/core`. Isso não é elegante — é um contorno de uma particularidade de resolução do Node em monorepos — mas é o mínimo necessário sem reescrever a estratégia de workspaces do projeto. Qualquer novo pacote de infraestrutura do NestJS com peerDependency em `@nestjs/core` (ex.: `@nestjs/schedule`, `@nestjs/bull`) pode reabrir o mesmo problema; o sintoma é sempre "funciona no `npm test`, quebra no container".
+
 ---
 
 ## 13. Diferenciais (ordem de valor)
