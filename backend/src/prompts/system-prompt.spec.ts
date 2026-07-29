@@ -80,6 +80,15 @@ describe('buildSpecialistPrompt', () => {
     expect(prompt).toContain('constante');
   });
 
+  // A instrução não pode deixar o LLM redigir a premissa com as próprias
+  // palavras (risco de vaguear ou omitir) — precisa amarrar à saída
+  // estruturada da tool, mesmo padrão que buscarConhecimento usa com `fonte`.
+  it('manda o Analista citar o campo assumption do resultado, não parafrasear livremente', () => {
+    const prompt = buildSpecialistPrompt(AgentRoute.ANALYST, AT);
+
+    expect(prompt).toContain('assumption');
+  });
+
   // GENERAL roda sem tool nenhuma; o prompt não pode sugerir que ele
   // consegue consultar o negócio, senão ele alucina dado em vez de recusar.
   it('avisa o Geral de que ele não tem tools', () => {

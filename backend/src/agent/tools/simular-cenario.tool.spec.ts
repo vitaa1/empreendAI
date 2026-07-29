@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { SimulationService } from '../../simulation/simulation.service';
+import {
+  MAX_CHANGE_PERCENT,
+  MIN_CHANGE_PERCENT,
+  SimulationService,
+} from '../../simulation/simulation.service';
 import { createSimularCenarioTool } from './simular-cenario.tool';
 
 describe('createSimularCenarioTool', () => {
@@ -65,6 +69,27 @@ describe('createSimularCenarioTool', () => {
       priceChangePercent: undefined,
       expenseChangePercent: 20,
     });
+  });
+
+  // A faixa vem das mesmas constantes que o SimulationService valida (não
+  // números duplicados aqui): se um dia divergirem, é este teste que quebra.
+  it('rejeita percentual fora da faixa antes de chamar o Service (validação do schema Zod)', async () => {
+    const simulationService = buildSimulationService();
+    const tool = createSimularCenarioTool(simulationService);
+
+    await expect(
+      tool.invoke(
+        { mes: '2026-07', variacaoPrecoPercentual: MAX_CHANGE_PERCENT + 1 },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow();
+    await expect(
+      tool.invoke(
+        { mes: '2026-07', variacaoPrecoPercentual: MIN_CHANGE_PERCENT - 1 },
+        { configurable: { businessId: 'biz-1' } },
+      ),
+    ).rejects.toThrow();
+    expect(simulationService.simulateScenario).not.toHaveBeenCalled();
   });
 
   it('lança erro quando businessId não está presente no config', async () => {

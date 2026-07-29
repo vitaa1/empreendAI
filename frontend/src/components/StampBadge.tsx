@@ -1,6 +1,8 @@
 import type { DynamicToolUIPart } from 'ai';
 
-const TOOL_LABELS: Record<string, { label: string; variant: 'credito' | 'debito' | 'neutro' }> = {
+type Variant = 'credito' | 'debito' | 'neutro' | 'projecao';
+
+const TOOL_LABELS: Record<string, { label: string; variant: Variant }> = {
   registrarVenda: { label: 'VENDA REGISTRADA', variant: 'credito' },
   registrarReceita: { label: 'RECEITA REGISTRADA', variant: 'credito' },
   registrarDespesa: { label: 'DESPESA REGISTRADA', variant: 'debito' },
@@ -12,14 +14,18 @@ const TOOL_LABELS: Record<string, { label: string; variant: 'credito' | 'debito'
   buscarConhecimento: { label: 'CONHECIMENTO CONSULTADO', variant: 'neutro' },
   consulta_cep: { label: 'CEP CONSULTADO', variant: 'neutro' },
   consulta_cnpj: { label: 'CNPJ CONSULTADO', variant: 'neutro' },
-  simularCenario: { label: 'CENÁRIO SIMULADO', variant: 'neutro' },
+  simularCenario: { label: 'CENÁRIO SIMULADO', variant: 'projecao' },
 };
 
-const VARIANT_CLASSES = {
+// "projecao" usa borda tracejada: reforço visual de que o resultado é uma
+// projeção hipotética, não um fato consultado do banco — a premissa de
+// volume constante não pode depender só do LLM lembrar de dizer isso.
+const VARIANT_CLASSES: Record<Variant, string> = {
   credito: 'border-credito text-credito',
   debito: 'border-debito text-debito',
   neutro: 'border-carimbo text-carimbo',
-} as const;
+  projecao: 'border-carimbo text-carimbo border-dashed',
+};
 
 const MONTH_NAMES = [
   'janeiro',

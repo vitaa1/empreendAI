@@ -10,8 +10,11 @@ const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 // Além de -100% (preço ou despesa não pode negativar), o teto de 500%
 // existe para recusar um fat-finger antes de ele virar uma projeção
 // apresentada como fato — não é limite de negócio, é sanidade de entrada.
-const MIN_CHANGE_PERCENT = -100;
-const MAX_CHANGE_PERCENT = 500;
+// Exportadas para o schema Zod da tool (simular-cenario.tool.ts) reusar em
+// vez de duplicar os números — divergir os dois faria a tool aceitar (ou
+// rejeitar) uma faixa diferente da que o Service realmente aplica.
+export const MIN_CHANGE_PERCENT = -100;
+export const MAX_CHANGE_PERCENT = 500;
 
 export interface SimulateScenarioInput {
   month: string;
@@ -102,7 +105,10 @@ export class SimulationService {
     this.validateRange('expenseChangePercent', input.expenseChangePercent);
   }
 
-  private validateRange(field: string, value: number | undefined): void {
+  private validateRange(
+    field: 'priceChangePercent' | 'expenseChangePercent',
+    value: number | undefined,
+  ): void {
     if (value === undefined) return;
     if (value < MIN_CHANGE_PERCENT || value > MAX_CHANGE_PERCENT) {
       throw new BadRequestException(

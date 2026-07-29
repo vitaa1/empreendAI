@@ -1,14 +1,20 @@
 import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
-import { SimulationService } from '../../simulation/simulation.service';
+import {
+  MAX_CHANGE_PERCENT,
+  MIN_CHANGE_PERCENT,
+  SimulationService,
+} from '../../simulation/simulation.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
 import { runToolSafely } from './tool-error-handler';
 import { monthSchema } from './month.schema';
 
+// Faixa importada do Service, não duplicada aqui: divergir os dois faria a
+// tool aceitar (ou rejeitar) uma variação diferente da que o Service aplica.
 const percentSchema = z
   .number()
-  .min(-100)
-  .max(500)
+  .min(MIN_CHANGE_PERCENT)
+  .max(MAX_CHANGE_PERCENT)
   .describe('Variação percentual, positiva ou negativa');
 
 const schema = z.object({

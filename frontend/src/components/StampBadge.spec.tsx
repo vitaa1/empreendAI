@@ -93,6 +93,24 @@ describe('StampBadge', () => {
     expect(screen.getByText('julho/2026')).toBeInTheDocument();
   });
 
+  // Reforço visual, não só textual: a premissa de "isto é projeção, não
+  // fato" não pode depender só do LLM lembrar de dizer isso na resposta.
+  // Sem uma borda distinta, o carimbo de simulação fica indistinguível de
+  // um carimbo de consulta real (mesma variante neutra).
+  it('usa borda tracejada no carimbo de simulação, distinta de um carimbo de fato consultado', () => {
+    const { container: simulado } = render(
+      <StampBadge part={toolPart({ toolName: 'simularCenario', output: { month: '2026-07' } })} />,
+    );
+    const { container: consultado } = render(
+      <StampBadge
+        part={toolPart({ toolName: 'consultarIndicadores', output: { month: '2026-07' } })}
+      />,
+    );
+
+    expect(simulado.firstElementChild?.className).toContain('border-dashed');
+    expect(consultado.firstElementChild?.className).not.toContain('border-dashed');
+  });
+
   it('omite o detalhe quando o mês vem em formato inesperado', () => {
     render(
       <StampBadge
