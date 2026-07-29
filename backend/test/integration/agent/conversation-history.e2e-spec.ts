@@ -128,9 +128,11 @@ describe('Histórico da conversa (e2e)', () => {
     ]);
   });
 
-  // O corpo importa, não só o status: frontend/src/lib/chat-error.ts faz
-  // JSON.parse(error.message) e lê statusCode para decidir 'reset' vs
-  // 'login' — o filtro global de exceções não pode alterar esse contrato.
+  // Contrato defensivo de API: frontend/src/lib/history.ts hoje decide
+  // 'reset'/'login'/'empty' só pelo response.status (não lê o corpo), mas
+  // o filtro global de exceções não deve alterar statusCode do corpo de
+  // qualquer forma — é o campo que frontend/src/lib/chat-error.ts lê (via
+  // JSON.parse) para o fluxo de POST /agent/chat, endpoint irmão deste.
   it('responde 403 quando a conversa é de outro negócio', async () => {
     const response = await getHistory(tokenB, conversationId).expect(403);
     expect(response.body).toMatchObject({ statusCode: 403 });

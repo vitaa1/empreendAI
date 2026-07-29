@@ -13,19 +13,23 @@ import { FinanceModule } from './finance/finance.module';
 import { AgentModule } from './agent/agent.module';
 import { SuggestionsModule } from './suggestions/suggestions.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { parsePositiveInt } from './common/parse-positive-int';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     // Default generoso e global — a proteção real por endpoint (custo de
-    // LLM em /agent/chat, sondagem de UUID em /agent/conversations/:id/messages)
-    // é o @Throttle mais apertado no próprio controller.
+    // LLM em /agent/chat, sondagem de UUID em /agent/conversations/:id/messages,
+    // brute-force em /auth/login e /auth/register) é o @Throttle mais
+    // apertado no próprio controller.
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => [
         {
-          ttl: seconds(config.get<number>('THROTTLE_TTL') ?? 60),
-          limit: config.get<number>('THROTTLE_LIMIT') ?? 100,
+          ttl: seconds(
+            parsePositiveInt(config.get<string>('THROTTLE_TTL'), 60),
+          ),
+          limit: parsePositiveInt(config.get<string>('THROTTLE_LIMIT'), 100),
         },
       ],
     }),
