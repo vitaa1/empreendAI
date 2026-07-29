@@ -423,9 +423,9 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 1. **Explicação de decisões** — mostrar tools usadas. _Quase grátis_ (já logamos). Alto impacto de portfólio.
 2. **Sugestões proativas** — alerta de estoque baixo / caixa negativo. Uma query + um card. `[Fase 3]`
 3. **Memória de conversas** — entregue na Fase 3: a conversa (texto **e** carimbos das tools) sobrevive ao recarregamento da página. **Limitação conhecida:** o frontend guarda um único `conversationId` no `localStorage` e o logout o apaga — necessário para que outro usuário no mesmo navegador não herde a conversa e receba 403 em toda mensagem. Consequência: ao relogar, mesmo o próprio dono começa uma conversa nova, e as anteriores (que continuam no banco, íntegras) ficam inacessíveis pela interface. Duas saídas, nesta ordem de custo: guardar o id **por usuário** (`conversationId:<userId>`, resolve o relogin sem abrir vazamento) ou uma **lista de conversas** na lateral + endpoint de listagem, que torna o problema irrelevante. `[Fase 4/5]`
-4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. `[Fase 4]`
+4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. Cogitado para a Fase 4 e deixado de fora por decisão consciente (só um diferencial foi escolhido: modo simulação). `[Fase 5]`
 5. **Modo simulação** — entregue na Fase 4: "e se eu aumentar preços 10%?" projeta faturamento/despesa/lucro/margem sem persistir (tool `simularCenario`, exclusiva do `ANALYST`, detalhada em §6). **Limitação assumida:** volume de vendas constante — a projeção não modela elasticidade de demanda, e o agente é instruído a declarar essa premissa em toda resposta.
-6. **Tarefas agendadas** — relatório diário/semanal. `[Fase 4]`
+6. **Tarefas agendadas** — relatório diário/semanal. Cogitado para a Fase 4 e deixado de fora pelo mesmo motivo do item acima. `[Fase 5]`
 
 ---
 
