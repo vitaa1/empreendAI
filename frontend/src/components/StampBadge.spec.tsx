@@ -77,6 +77,22 @@ describe('StampBadge', () => {
     expect(screen.getByText('dezembro/2026')).toBeInTheDocument();
   });
 
+  // Sem o mês, duas simulações seguidas empilhariam dois carimbos idênticos
+  // — o mesmo problema achado na validação manual com consultarIndicadores.
+  it('mostra o mês simulado no carimbo de cenário', () => {
+    render(
+      <StampBadge
+        part={toolPart({
+          toolName: 'simularCenario',
+          output: { month: '2026-07', baseline: {}, projected: {} },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('CENÁRIO SIMULADO')).toBeInTheDocument();
+    expect(screen.getByText('julho/2026')).toBeInTheDocument();
+  });
+
   it('omite o detalhe quando o mês vem em formato inesperado', () => {
     render(
       <StampBadge

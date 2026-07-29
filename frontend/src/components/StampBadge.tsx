@@ -12,6 +12,7 @@ const TOOL_LABELS: Record<string, { label: string; variant: 'credito' | 'debito'
   buscarConhecimento: { label: 'CONHECIMENTO CONSULTADO', variant: 'neutro' },
   consulta_cep: { label: 'CEP CONSULTADO', variant: 'neutro' },
   consulta_cnpj: { label: 'CNPJ CONSULTADO', variant: 'neutro' },
+  simularCenario: { label: 'CENÁRIO SIMULADO', variant: 'neutro' },
 };
 
 const VARIANT_CLASSES = {
@@ -67,6 +68,7 @@ const DETAIL_BY_TOOL: Record<string, (output: Record<string, unknown>) => string
   registrarDespesa: (output) => money(output.amount),
   consultarIndicadores: (output) => month(output.month),
   calcularMeta: (output) => month(output.month),
+  simularCenario: (output) => month(output.month),
 };
 
 function extractDetail(toolName: string, output: unknown): string | null {
