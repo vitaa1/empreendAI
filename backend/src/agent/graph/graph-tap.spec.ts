@@ -1,5 +1,5 @@
 import { AgentRoute } from '@prisma/client';
-import { tapGraph, type GraphEvent } from './graph-tap';
+import { tapGraph, type GraphEvent, type LlmCallInfo } from './graph-tap';
 
 async function* eventsOf(events: GraphEvent[]): AsyncIterable<GraphEvent> {
   for (const event of events) {
@@ -15,17 +15,20 @@ async function drain(events: GraphEvent[]): Promise<{
   seen: GraphEvent[];
   routes: AgentRoute[];
   tools: GraphEvent[];
+  llmCalls: LlmCallInfo[];
 }> {
   const routes: AgentRoute[] = [];
   const tools: GraphEvent[] = [];
+  const llmCalls: LlmCallInfo[] = [];
   const seen: GraphEvent[] = [];
   for await (const event of tapGraph(eventsOf(events), {
     onRoute: (r) => routes.push(r),
     onTool: (e) => tools.push(e),
+    onLlmCall: (info) => llmCalls.push(info),
   })) {
     seen.push(event);
   }
-  return { seen, routes, tools };
+  return { seen, routes, tools, llmCalls };
 }
 
 describe('tapGraph', () => {
@@ -111,5 +114,107 @@ describe('tapGraph', () => {
     ]);
 
     expect(routes).toEqual([]);
+  });
+
+  describe('chamadas de LLM (tokens e latência)', () => {
+    // ls_model_name e langgraph_node são chaves de metadata reais do
+    // @langchain/core e do @langchain/langgraph respectivamente — não
+    // inventadas para o teste (ver comentário em graph-tap.ts).
+    function llmStart(runId: string, node: string, model: string): GraphEvent {
+      return {
+        event: 'on_chat_model_start',
+        run_id: runId,
+        metadata: { langgraph_node: node, ls_model_name: model },
+      };
+    }
+
+    function llmEnd(runId: string, output: unknown): GraphEvent {
+      return { event: 'on_chat_model_end', run_id: runId, data: { output } };
+    }
+
+    it('emite nó, modelo e tokens quando o modelo reporta usage_metadata', async () => {
+      const { llmCalls } = await drain([
+        llmStart('run-1', 'finance', 'gemini-flash-latest'),
+        llmEnd('run-1', {
+          usage_metadata: { input_tokens: 120, output_tokens: 40 },
+        }),
+      ]);
+
+      expect(llmCalls).toEqual([
+        {
+          node: 'finance',
+          model: 'gemini-flash-latest',
+          latencyMs: expect.any(Number),
+          inputTokens: 120,
+          outputTokens: 40,
+        },
+      ]);
+    });
+
+    // O FakeStreamingChatModel/FakeListChatModel dos e2e não reporta
+    // usage_metadata — sem isto, o log de observabilidade quebraria ou
+    // sumiria justamente nos testes que hoje sustentam o fluxo do agente.
+    it('tolera ausência de usage_metadata, emitindo tokens nulos', async () => {
+      const { llmCalls } = await drain([
+        llmStart('run-1', 'sales', 'fake-model'),
+        llmEnd('run-1', {}),
+      ]);
+
+      expect(llmCalls).toEqual([
+        {
+          node: 'sales',
+          model: 'fake-model',
+          latencyMs: expect.any(Number),
+          inputTokens: null,
+          outputTokens: null,
+        },
+      ]);
+    });
+
+    it('mede a latência decorrida entre o início e o fim da chamada', async () => {
+      jest.useFakeTimers();
+      try {
+        async function* events(): AsyncIterable<GraphEvent> {
+          yield llmStart('run-1', 'finance', 'gemini-flash-latest');
+          jest.advanceTimersByTime(150);
+          yield llmEnd('run-1', {});
+        }
+
+        const llmCalls: LlmCallInfo[] = [];
+        for await (const event of tapGraph(events(), {
+          onRoute: () => {},
+          onTool: () => {},
+          onLlmCall: (info) => llmCalls.push(info),
+        })) {
+          void event;
+        }
+
+        expect(llmCalls[0].latencyMs).toBe(150);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('não emite nada para on_chat_model_end sem um on_chat_model_start correspondente', async () => {
+      const { llmCalls } = await drain([llmEnd('run-orfao', {})]);
+
+      expect(llmCalls).toEqual([]);
+    });
+
+    it('não confunde chamadas concorrentes de LLM (pareamento por run_id)', async () => {
+      const { llmCalls } = await drain([
+        llmStart('run-1', 'finance', 'modelo-a'),
+        llmStart('run-2', 'sales', 'modelo-b'),
+        llmEnd('run-2', {
+          usage_metadata: { input_tokens: 10, output_tokens: 5 },
+        }),
+        llmEnd('run-1', {
+          usage_metadata: { input_tokens: 20, output_tokens: 8 },
+        }),
+      ]);
+
+      expect(llmCalls.map((c) => c.node)).toEqual(['sales', 'finance']);
+      expect(llmCalls.map((c) => c.inputTokens)).toEqual([10, 20]);
+    });
   });
 });

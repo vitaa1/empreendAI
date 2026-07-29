@@ -97,6 +97,22 @@ export class AgentService {
             route = chosen;
           },
           onTool: (event) => toolCalls.record(event),
+          // Log estruturado, mesmo formato das demais observações do
+          // agente (ver router.node.ts) — tokens vêm null quando o modelo
+          // não reporta usage_metadata (ex.: fakes de teste), o que é
+          // esperado, não um erro.
+          onLlmCall: (info) => {
+            this.logger.log(
+              JSON.stringify({
+                evento: 'llm_call',
+                no: info.node,
+                modelo: info.model,
+                latenciaMs: info.latencyMs,
+                tokensEntrada: info.inputTokens,
+                tokensSaida: info.outputTokens,
+              }),
+            );
+          },
         }),
       ),
     );
