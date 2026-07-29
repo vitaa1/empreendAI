@@ -69,6 +69,17 @@ describe('buildSpecialistPrompt', () => {
     expect(prompt).toContain('somente leitura');
   });
 
+  // simularCenario assume volume de vendas constante — falso na vida real
+  // (preço maior tende a derrubar demanda). Sem essa instrução o agente
+  // apresentaria o número projetado como garantia, não como projeção.
+  it('obriga o Analista a declarar a premissa de volume constante da simulação', () => {
+    const prompt = buildSpecialistPrompt(AgentRoute.ANALYST, AT);
+
+    expect(prompt).toContain('simularCenario');
+    expect(prompt).toContain('volume de vendas');
+    expect(prompt).toContain('constante');
+  });
+
   // GENERAL roda sem tool nenhuma; o prompt não pode sugerir que ele
   // consegue consultar o negócio, senão ele alucina dado em vez de recusar.
   it('avisa o Geral de que ele não tem tools', () => {
