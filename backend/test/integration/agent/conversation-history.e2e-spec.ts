@@ -128,12 +128,17 @@ describe('Histórico da conversa (e2e)', () => {
     ]);
   });
 
+  // O corpo importa, não só o status: frontend/src/lib/chat-error.ts faz
+  // JSON.parse(error.message) e lê statusCode para decidir 'reset' vs
+  // 'login' — o filtro global de exceções não pode alterar esse contrato.
   it('responde 403 quando a conversa é de outro negócio', async () => {
-    await getHistory(tokenB, conversationId).expect(403);
+    const response = await getHistory(tokenB, conversationId).expect(403);
+    expect(response.body).toMatchObject({ statusCode: 403 });
   });
 
   it('responde 404 quando a conversa não existe', async () => {
-    await getHistory(tokenA, randomUUID()).expect(404);
+    const response = await getHistory(tokenA, randomUUID()).expect(404);
+    expect(response.body).toMatchObject({ statusCode: 404 });
   });
 
   it('responde 400 quando o id não é um UUID', async () => {
