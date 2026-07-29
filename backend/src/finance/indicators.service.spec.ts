@@ -82,6 +82,42 @@ describe('IndicatorsService', () => {
     );
   });
 
+  describe('getRevenueBreakdown', () => {
+    it('separa receita de venda de outras receitas, e despesa do período', async () => {
+      prisma.sale.aggregate.mockResolvedValue({
+        _sum: { total: new Prisma.Decimal('700') },
+      });
+      prisma.revenue.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal('300') },
+      });
+      prisma.expense.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal('400') },
+      });
+
+      const result = await service.getRevenueBreakdown(BUSINESS_ID, '2026-07');
+
+      expect(result).toEqual({
+        salesRevenue: 700,
+        otherRevenue: 300,
+        totalExpenses: 400,
+      });
+    });
+
+    it('devolve zero em cada parcela quando não há lançamento no mês, evitando NaN', async () => {
+      prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
+      prisma.revenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+
+      const result = await service.getRevenueBreakdown(BUSINESS_ID, '2026-07');
+
+      expect(result).toEqual({
+        salesRevenue: 0,
+        otherRevenue: 0,
+        totalExpenses: 0,
+      });
+    });
+  });
+
   describe('calculateGoalProgress', () => {
     const mockGrossRevenue = (total: string, revenue: string) => {
       prisma.sale.aggregate.mockResolvedValue({

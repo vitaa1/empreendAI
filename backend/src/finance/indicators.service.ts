@@ -18,6 +18,12 @@ export interface GoalProgressDto {
   achieved: boolean;
 }
 
+export interface RevenueBreakdownDto {
+  salesRevenue: number;
+  otherRevenue: number;
+  totalExpenses: number;
+}
+
 function getMonthRangeUTC(month: string): { start: Date; end: Date } {
   const [year, monthNumber] = month.split('-').map(Number);
   const start = new Date(Date.UTC(year, monthNumber - 1, 1));
@@ -29,10 +35,14 @@ function getMonthRangeUTC(month: string): { start: Date; end: Date } {
 export class IndicatorsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getIndicators(
+  // Separado de getIndicators porque a simulação de cenário (Fase 4) precisa
+  // reagir só à receita de venda quando o preço muda — "outras receitas" não
+  // tem preço, então somá-las de saída (como getIndicators faz) esconderia
+  // a única parcela que a simulação pode legitimamente projetar.
+  async getRevenueBreakdown(
     businessId: string,
     month: string,
-  ): Promise<IndicatorsDto> {
+  ): Promise<RevenueBreakdownDto> {
     const { start, end } = getMonthRangeUTC(month);
     const period = { businessId, createdAt: { gte: start, lt: end } };
 
@@ -49,10 +59,21 @@ export class IndicatorsService {
         }),
       ]);
 
-    const salesTotal = Number(salesAggregate._sum.total ?? 0);
-    const otherRevenueTotal = Number(revenuesAggregate._sum.amount ?? 0);
-    const grossRevenue = salesTotal + otherRevenueTotal;
-    const totalExpenses = Number(expensesAggregate._sum.amount ?? 0);
+    return {
+      salesRevenue: Number(salesAggregate._sum.total ?? 0),
+      otherRevenue: Number(revenuesAggregate._sum.amount ?? 0),
+      totalExpenses: Number(expensesAggregate._sum.amount ?? 0),
+    };
+  }
+
+  async getIndicators(
+    businessId: string,
+    month: string,
+  ): Promise<IndicatorsDto> {
+    const { salesRevenue, otherRevenue, totalExpenses } =
+      await this.getRevenueBreakdown(businessId, month);
+
+    const grossRevenue = salesRevenue + otherRevenue;
     const profit = grossRevenue - totalExpenses;
     const profitMargin = grossRevenue > 0 ? (profit / grossRevenue) * 100 : 0;
 

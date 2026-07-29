@@ -300,6 +300,7 @@ Conjunto MVP:
 | `registrarDespesa`     | descrição, valor, categoria    | despesa                             |
 | `registrarReceita`     | descrição, valor               | receita                             |
 | `calcularMeta`         | metaFaturamento                | quanto falta / projeção             |
+| `simularCenario`       | mês, variação de preço e/ou de despesa (%) | faturamento/despesa/lucro/margem base vs. projetado, premissa |
 
 `[Fase 2+]` `cadastrarProduto`, `gerarRelatorio`, `calcularMargem` (pode ser derivado de `consultarIndicadores`).
 
@@ -309,7 +310,7 @@ Conjunto MVP:
 | --- | --- |
 | `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `buscarConhecimento` |
 | `SALES` | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj` |
-| `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento` |
+| `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento`, `simularCenario` |
 | `GENERAL` | — |
 
 Nomes repetidos entre rotas são intencionais onde o domínio se sobrepõe: exclusividade artificial deixaria o Analista sem como analisar. `buscarConhecimento` fica no Financeiro porque o corpus é todo de gestão financeira (MEI, DAS, limites, fluxo de caixa, precificação) — e o prompt do router manda esse tipo de pergunta para lá, senão o critério de aceite da Fase 3 regrediria para `GENERAL`.
@@ -317,6 +318,8 @@ Nomes repetidos entre rotas são intencionais onde o domínio se sobrepõe: excl
 O caso limítrofe é **precificação**: "por quanto devo vender minha coxinha?" soa comercial para o usuário, mas o conteúdo está no corpus financeiro. Mantido em `FINANCE` (um único dono da tool de conhecimento) e resolvido com exemplo explícito no `router_prompt.md`, em vez de duplicar `buscarConhecimento` em `SALES`.
 
 A alocação é um mapa de **nomes**, e as tools MCP são declaradas à parte. É o que permite distinguir os dois motivos de uma tool faltar no catálogo: mcp-server fora do ar é estado esperado e segue em silêncio (a degradação graciosa da Fase 3 continua valendo), qualquer outro nome ausente é erro de digitação no mapa e vira warn. Um teste cobre o caminho inverso — nenhuma tool local pode ficar órfã de rota, senão ela sumiria do agente sem nenhum sinal.
+
+**Modo simulação** (`[Fase 4]`, `simulation/simulation.service.ts` + tool `simularCenario`, exclusiva do `ANALYST`): projeta faturamento, despesa, lucro e margem de um mês sob uma variação percentual de preço e/ou de despesa, sem persistir nada. Só a receita de venda reage ao preço (`IndicatorsService.getRevenueBreakdown` separa isso de "outras receitas", que não tem preço para reagir) — **volume de vendas é mantido constante**, o que é falso na vida real (preço maior tende a reduzir demanda). Modelar elasticidade seria precisão fabricada; em vez disso, a resposta carrega essa premissa explícita (`assumption`) e o prompt do Analista (`analyst.md`) obriga o agente a enunciá-la, nunca apresentando a projeção como fato. A tool não viola a invariante "ANALYST é somente leitura" que sustenta o fallback do router — coberto por teste de integração que confirma zero escrita no banco.
 
 Exemplo de assinatura (TypeScript / LangChain):
 
@@ -420,9 +423,9 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 1. **Explicação de decisões** — mostrar tools usadas. _Quase grátis_ (já logamos). Alto impacto de portfólio.
 2. **Sugestões proativas** — alerta de estoque baixo / caixa negativo. Uma query + um card. `[Fase 3]`
 3. **Memória de conversas** — entregue na Fase 3: a conversa (texto **e** carimbos das tools) sobrevive ao recarregamento da página. **Limitação conhecida:** o frontend guarda um único `conversationId` no `localStorage` e o logout o apaga — necessário para que outro usuário no mesmo navegador não herde a conversa e receba 403 em toda mensagem. Consequência: ao relogar, mesmo o próprio dono começa uma conversa nova, e as anteriores (que continuam no banco, íntegras) ficam inacessíveis pela interface. Duas saídas, nesta ordem de custo: guardar o id **por usuário** (`conversationId:<userId>`, resolve o relogin sem abrir vazamento) ou uma **lista de conversas** na lateral + endpoint de listagem, que torna o problema irrelevante. `[Fase 4/5]`
-4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. `[Fase 4]`
-5. **Modo simulação** — "e se eu aumentar preços 10%?". Roda cálculo sem persistir. `[Fase 4]`
-6. **Tarefas agendadas** — relatório diário/semanal. `[Fase 4]`
+4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. Cogitado para a Fase 4 e deixado de fora por decisão consciente (só um diferencial foi escolhido: modo simulação). `[Fase 5]`
+5. **Modo simulação** — entregue na Fase 4: "e se eu aumentar preços 10%?" projeta faturamento/despesa/lucro/margem sem persistir (tool `simularCenario`, exclusiva do `ANALYST`, detalhada em §6). **Limitação assumida:** volume de vendas constante — a projeção não modela elasticidade de demanda, e o agente é instruído a declarar essa premissa em toda resposta.
+6. **Tarefas agendadas** — relatório diário/semanal. Cogitado para a Fase 4 e deixado de fora pelo mesmo motivo do item acima. `[Fase 5]`
 
 ---
 

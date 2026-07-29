@@ -8,6 +8,7 @@ import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
 import { RevenuesService } from '../../finance/revenues.service';
 import { RagService } from '../../rag/rag.service';
+import { SimulationService } from '../../simulation/simulation.service';
 import { createConsultarIndicadoresTool } from './consultar-indicadores.tool';
 import { createConsultarVendasTool } from './consultar-vendas.tool';
 import { createConsultarProdutosTool } from './consultar-produtos.tool';
@@ -17,6 +18,7 @@ import { createRegistrarDespesaTool } from './registrar-despesa.tool';
 import { createRegistrarReceitaTool } from './registrar-receita.tool';
 import { createCalcularMetaTool } from './calcular-meta.tool';
 import { createBuscarConhecimentoTool } from './buscar-conhecimento.tool';
+import { createSimularCenarioTool } from './simular-cenario.tool';
 import { McpToolsProvider } from './mcp-tools.provider';
 
 // Tools que chegam pelo catálogo remoto do mcp-server. Ausência aqui é um
@@ -49,12 +51,15 @@ const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
   ],
   // Somente leitura por construção — é o que sustenta usar ANALYST como
   // fallback do router: uma falha de roteamento nunca grava dado errado.
+  // simularCenario não quebra essa invariante: SimulationService projeta,
+  // nunca persiste (ver simulation.service.spec.ts).
   [AgentRoute.ANALYST]: [
     'consultarIndicadores',
     'consultarVendas',
     'consultarProdutos',
     'calcularMeta',
     'buscarConhecimento',
+    'simularCenario',
   ],
   // Fora do domínio do negócio: sem tool nenhuma, de propósito.
   [AgentRoute.GENERAL]: [],
@@ -72,6 +77,7 @@ export class ToolsProvider {
     private readonly expensesService: ExpensesService,
     private readonly revenuesService: RevenuesService,
     private readonly ragService: RagService,
+    private readonly simulationService: SimulationService,
     private readonly mcpToolsProvider: McpToolsProvider,
   ) {}
 
@@ -89,6 +95,7 @@ export class ToolsProvider {
       createRegistrarReceitaTool(this.revenuesService),
       createCalcularMetaTool(this.indicatorsService),
       createBuscarConhecimentoTool(this.ragService),
+      createSimularCenarioTool(this.simulationService),
     ];
 
     // Set<string> explícito: o TS infere a união literal dos nomes locais,
