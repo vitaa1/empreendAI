@@ -5,6 +5,7 @@ import { SalesModule } from '../sales/sales.module';
 import { ProductsModule } from '../products/products.module';
 import { CustomersModule } from '../customers/customers.module';
 import { RagModule } from '../rag/rag.module';
+import { SimulationModule } from '../simulation/simulation.module';
 import { LLM_PROVIDER, type LLMProvider } from './llm/llm-provider.interface';
 import { GeminiLlmProvider } from './llm/gemini-llm.provider';
 import { SpecialistGraphFactory } from './graph/specialist-graph.factory';
@@ -22,6 +23,7 @@ import { AgentController } from './agent.controller';
     ProductsModule,
     CustomersModule,
     RagModule,
+    SimulationModule,
   ],
   controllers: [AgentController],
   providers: [

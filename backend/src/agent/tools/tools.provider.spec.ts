@@ -8,6 +8,7 @@ import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
 import { RevenuesService } from '../../finance/revenues.service';
 import { RagService } from '../../rag/rag.service';
+import { SimulationService } from '../../simulation/simulation.service';
 import { McpToolsProvider } from './mcp-tools.provider';
 import { ToolsProvider } from './tools.provider';
 
@@ -21,6 +22,7 @@ const LOCAL_TOOL_NAMES = [
   'registrarReceita',
   'calcularMeta',
   'buscarConhecimento',
+  'simularCenario',
 ];
 
 const MCP_TOOLS = ['consulta_cep', 'consulta_cnpj'];
@@ -48,6 +50,7 @@ function buildProvider(mcpTools: StructuredToolInterface[]): ToolsProvider {
     {} as ExpensesService,
     {} as RevenuesService,
     {} as RagService,
+    {} as SimulationService,
     mcpToolsProvider,
   );
 }
@@ -128,7 +131,9 @@ describe('ToolsProvider', () => {
 
     // Somente leitura por construção: é o que sustenta usar ANALYST como
     // fallback do router — uma rota errada nunca grava dado errado.
-    it('dá ao Analista só tools de leitura', async () => {
+    // simularCenario não viola essa invariante: SimulationService não
+    // persiste nada, é só projeção (ver simulation.service.spec.ts).
+    it('dá ao Analista só tools de leitura, incluindo a simulação de cenário', async () => {
       const tools = (await providerWithFullCatalog().buildByRoute())[
         AgentRoute.ANALYST
       ];
@@ -139,6 +144,7 @@ describe('ToolsProvider', () => {
         'consultarProdutos',
         'calcularMeta',
         'buscarConhecimento',
+        'simularCenario',
       ]);
       expect(tools.some((t) => t.name.startsWith('registrar'))).toBe(false);
     });
@@ -166,6 +172,7 @@ describe('ToolsProvider', () => {
         {} as ExpensesService,
         {} as RevenuesService,
         {} as RagService,
+        {} as SimulationService,
         { getTools } as unknown as McpToolsProvider,
       );
 
