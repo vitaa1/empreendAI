@@ -205,6 +205,7 @@ model Message {
   role           String   // user | assistant | tool
   content        String
   toolCalls      Json?    // rastro do tool-calling (observabilidade)
+  route          AgentRoute? // [Fase 4] qual especialista atendeu; nulo em USER
   createdAt      DateTime @default(now())
 }
 
@@ -226,7 +227,7 @@ Fluxo de caixa e "contas a pagar/receber" **não precisam de tabelas novas** no 
 
 ## 5. O Agente (LangGraph)
 
-### 5.1 MVP: um grafo, um agente, muitas tools
+### 5.1 O especialista: um loop ReAct (era o agente único até a Fase 3)
 
 ```
 Usuário ──► [node: agent] ──► precisa de tool? ──sim──► [node: tools] ──┐
@@ -238,23 +239,48 @@ Usuário ──► [node: agent] ──► precisa de tool? ──sim──► [
                         Resposta (stream)
 ```
 
-É o padrão _ReAct_: o LLM decide chamar tools em loop até ter o que precisa, depois responde. LangGraph modela isso como um grafo de 2 nós (`agent` ↔ `tools`) com aresta condicional. O estado carrega `messages`, `businessId` (do JWT) e o rastro de tool-calls.
+É o padrão _ReAct_: o LLM decide chamar tools em loop até ter o que precisa, depois responde. LangGraph modela isso como um grafo de 2 nós (`agent` ↔ `tools`) com aresta condicional. O estado carrega `messages`; o `businessId` viaja por `config.configurable` (nunca em `messages`, onde o LLM o veria) e o rastro de tool-calls é acumulado fora do grafo, no `AgentService`.
 
-### 5.2 `[Fase 4]` Multiagente
+A partir da Fase 4 este grafo é a **fábrica de especialista** (`SpecialistGraphFactory`): recebe um subconjunto de tools e um prompt e devolve um subgrafo compilado. O que muda por rota é só o que entra nela.
 
-Quando o prompt de um único agente ficar grande demais, quebrar em:
+### 5.2 Multiagente — entregue na Fase 4
 
 ```
-Usuário ──► [router] ──┬──► [agente Financeiro]  (caixa, despesas, receitas, indicadores)
-                       ├──► [agente Comercial]   (vendas, clientes, estoque)
-                       └──► [agente Analista]    (relatórios, insights)
+Usuário ──► [router] ──┬──► [Financeiro] subgrafo ReAct ──┐
+                       ├──► [Comercial]  subgrafo ReAct ──┤
+                       ├──► [Analista]   subgrafo ReAct ──┼──► Resposta (stream)
+                       └──► [Geral]      nó folha ────────┘
                                    │
-                              cada um com seu subconjunto de tools
-                                   ▼
-                                Resposta
+                       cada um com seu subconjunto de tools
+                            e o seu próprio prompt
 ```
 
-O `router` é um nó que classifica a intenção (LLM barato ou heurística) e direciona. Cada agente é um subgrafo ReAct com só as tools do seu domínio — prompts menores, respostas melhores.
+**Por que quebrar — e o que não é verdade.** O gatilho previsto aqui era "quando o prompt de um único agente ficar grande demais". **Não foi o que aconteceu:** o prompt tinha 19 linhas e o agente vinha acertando a tool. Não há neste repositório nenhum eval, benchmark ou log de erro de seleção que mostre o agente único degradando — então qualquer afirmação do tipo "com N tools a precisão cai" seria invenção, e não vai aparecer aqui.
+
+As razões honestas são duas, e uma delas é de portfólio:
+
+1. **Demonstrar orquestração multiagente** — é um objetivo declarado do projeto (`CLAUDE.md`: "demonstrar Engenharia de IA em nível profissional"), e router + especialistas é o padrão que se espera ver. Motivo legítimo, desde que dito como é: a arquitetura veio antes da necessidade medida.
+2. **Separação real de responsabilidades** — cada especialista carrega só as tools e as instruções do seu domínio (ex.: a regra de resolver nome→id antes de registrar venda só interessa ao Comercial), e **roteamento visível** é um entregável de explicabilidade, um nível acima dos carimbos de tool.
+
+O caminho para transformar isto numa alegação técnica de verdade seria um golden set de perguntas com a rota/tool esperada, comparando agente único vs. especialistas. Não foi feito. `[Fase 5]`
+
+**Router** (`agent/graph/router.node.ts`): uma chamada de LLM com `withStructuredOutput` sobre um enum Zod — não heurística de palavra-chave, que quebraria em follow-up como "e o mês passado?". Lê as **últimas 4 mensagens** (≈2 turnos) justamente para o follow-up herdar o assunto. Custo: **+1 chamada de LLM por turno**, sem streaming e com prompt curto; zero query nova ao banco. A latência não foi medida — o `router.node.ts` loga `latenciaMs` por decisão em log estruturado, então dá para medir em qualquer execução real em vez de estimar aqui.
+
+**Fallback:** qualquer falha de roteamento (exceção ou payload fora do enum) cai em `ANALYST` com warn, porque `ANALYST` é o único especialista **sem tool de escrita** — uma rota errada pode dar uma resposta ruim, nunca gravar dado errado no negócio do usuário.
+
+**Rota `GENERAL`,** fora do desenho original: com só três rotas, "qual a capital da Mongólia?" seria empurrada à força para um agente com tools de escrita. É um **nó folha sem tools** (não um subgrafo com lista vazia, que carregaria um nó `tools` inalcançável e faria o grafo sugerir que o Geral chama tools).
+
+**Roteamento visível:** a rota escolhida é persistida em `Message.route` (coluna tipada, não dentro do Json de `toolCalls` — assim também é consultável por SQL para responder "com que frequência cada agente é escolhido?") e chega ao cliente como data part `data-route` do protocolo do Vercel AI SDK. Aparece durante a resposta e sobrevive ao F5.
+
+**Limitação conhecida — salto único.** O router decide uma vez e sai de cena; não há handoff de volta. Uma pergunta que cruza dois domínios é atendida só pelo dominante.
+
+O caso concreto que aparece numa demo: _"registra essa venda de R$ 50 e me diz se ainda dá pra bater a meta do mês"_ — registrar é `SALES`, a meta é `calcularMeta`, que só existe em `FINANCE` e `ANALYST`. O Comercial vai registrar a venda e, corretamente pelo prompt, dizer que a segunda parte pode ser pedida na sequência. É resposta parcial a uma pergunta natural.
+
+(Note que _"quanto vendi e quanto gastei esse mês?"_ **não** é um caso desses: `consultarIndicadores` devolve faturamento, despesa, lucro e margem de uma vez, então a pergunta cai inteira no Financeiro.)
+
+A alternativa — supervisor com handoff — custaria 2–4 chamadas de LLM extras por turno, exigiria limite de saltos contra loop e deixaria o grafo bem mais difícil de explicar. Trade-off aceito conscientemente. `[Fase 5+]` se virar problema real.
+
+**Armadilha resolvida (vale a menção em entrevista):** a decisão de rota também é uma chamada de LLM, e o `streamEvents` a reportava com os mesmos eventos `on_chat_model_stream` do especialista. O adapter do Vercel AI SDK converte todos em texto, então **a resposta chegava duplicada ao usuário**. A chamada do router leva uma tag própria, passada em `excludeTags` no `streamEvents`, o que filtra no tracer. A tag fica só na chamada do modelo, não no nó: o `on_chain_end` do `router` precisa continuar visível, é dele que a rota é lida.
 
 ---
 
@@ -276,6 +302,21 @@ Conjunto MVP:
 | `calcularMeta`         | metaFaturamento                | quanto falta / projeção             |
 
 `[Fase 2+]` `cadastrarProduto`, `gerarRelatorio`, `calcularMargem` (pode ser derivado de `consultarIndicadores`).
+
+**Alocação por especialista** (`[Fase 4]`, em `agent/tools/tools.provider.ts`):
+
+| Rota | Tools |
+| --- | --- |
+| `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `buscarConhecimento` |
+| `SALES` | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj` |
+| `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento` |
+| `GENERAL` | — |
+
+Nomes repetidos entre rotas são intencionais onde o domínio se sobrepõe: exclusividade artificial deixaria o Analista sem como analisar. `buscarConhecimento` fica no Financeiro porque o corpus é todo de gestão financeira (MEI, DAS, limites, fluxo de caixa, precificação) — e o prompt do router manda esse tipo de pergunta para lá, senão o critério de aceite da Fase 3 regrediria para `GENERAL`.
+
+O caso limítrofe é **precificação**: "por quanto devo vender minha coxinha?" soa comercial para o usuário, mas o conteúdo está no corpus financeiro. Mantido em `FINANCE` (um único dono da tool de conhecimento) e resolvido com exemplo explícito no `router_prompt.md`, em vez de duplicar `buscarConhecimento` em `SALES`.
+
+A alocação é um mapa de **nomes**, e as tools MCP são declaradas à parte. É o que permite distinguir os dois motivos de uma tool faltar no catálogo: mcp-server fora do ar é estado esperado e segue em silêncio (a degradação graciosa da Fase 3 continua valendo), qualquer outro nome ausente é erro de digitação no mapa e vira warn. Um teste cobre o caminho inverso — nenhuma tool local pode ficar órfã de rota, senão ela sumiria do agente sem nenhum sinal.
 
 Exemplo de assinatura (TypeScript / LangChain):
 
@@ -315,6 +356,13 @@ Base de conhecimento para dúvidas de gestão (não sobre os dados do negócio):
 **Em runtime:** vira uma **tool** `buscarConhecimento(pergunta)` → embedding da pergunta → `ORDER BY embedding <-> $1 LIMIT k` → devolve trechos. O agente responde **só com o conteúdo recuperado** e cita a fonte. Se nada relevante voltar, diz que não encontrou.
 
 Manter RAG como tool (e não como etapa fixa) deixa o agente decidir _quando_ é pergunta de conhecimento vs. pergunta de dados — mais simples e mais inteligente.
+
+**Armadilha permanente do Prisma com o índice HNSW.** O índice `KnowledgeChunk_embedding_hnsw_idx` é criado por SQL manual, porque o Prisma não tem sintaxe para declarar HNSW no `schema.prisma`. Consequência: ele nunca aparece no schema, o Prisma o enxerga como índice "sobrando" no banco e propõe um `DROP INDEX` dele em **toda migration gerada daqui pra frente** — não é acidente pontual. Isso já aconteceu de verdade na Fase 4 e o `migrate dev` chegou a apagar o índice do banco de desenvolvimento.
+
+Duas defesas, porque a primeira sozinha não basta:
+
+1. **Processo:** toda migration gerada precisa ser lida antes de ser aplicada, com a linha de `DROP INDEX` removida à mão.
+2. **Rede de segurança:** um teste no e2e de RAG verifica que o índice existe. Sem ele, uma migration futura com o `DROP` esquecido dentro entraria na `main` sem nada ficar vermelho — a busca continuaria **correta** (só que em seq scan) e a perda de desempenho só apareceria com o corpus grande, longe do commit que a causou.
 
 ---
 
@@ -393,7 +441,7 @@ Grafo LangGraph de 1 agente + 6–8 tools sobre os services. Chat com streaming 
 pgvector + ingestão + tool de conhecimento. MCP server com 2–3 tools. Sugestões proativas e memória. → _Critério: responde dúvida de MEI citando fonte e consulta CEP/CNPJ via MCP._
 
 **Fase 4 — Multiagente + diferenciais**
-Router + agentes Financeiro/Comercial/Analista. Upload de documentos, simulação, agendamento. → _Critério: roteamento visível + 1–2 diferenciais avançados._
+Router + agentes Financeiro/Comercial/Analista (+ rota `GENERAL`), com a rota visível na UI e persistida. Diferencial escolhido: **modo simulação**. Upload de documentos e agendamento ficaram fora do escopo. → _Critério: roteamento visível + 1–2 diferenciais avançados._
 
 **Fase 5 — Robustez**
 Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa, README profissional, deploy. Itens nomeados (dívidas registradas nas fases anteriores):

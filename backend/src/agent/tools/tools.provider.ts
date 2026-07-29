@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { AgentRoute } from '@prisma/client';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { IndicatorsService } from '../../finance/indicators.service';
 import { SalesService } from '../../sales/sales.service';
@@ -17,6 +18,47 @@ import { createRegistrarReceitaTool } from './registrar-receita.tool';
 import { createCalcularMetaTool } from './calcular-meta.tool';
 import { createBuscarConhecimentoTool } from './buscar-conhecimento.tool';
 import { McpToolsProvider } from './mcp-tools.provider';
+
+// Tools que chegam pelo catálogo remoto do mcp-server. Ausência aqui é um
+// estado esperado (servidor fora do ar ⇒ degradação graciosa da Fase 3),
+// não um defeito — por isso elas são declaradas à parte: é o que permite
+// distinguir "MCP indisponível" de "nome errado no mapa abaixo", que é bug.
+const MCP_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'consulta_cep',
+  'consulta_cnpj',
+]);
+
+// Alocação de tools por especialista do grafo multiagente. Nomes repetidos
+// entre rotas são intencionais onde o domínio realmente se sobrepõe:
+// exclusividade artificial deixaria o Analista sem como analisar.
+const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
+  [AgentRoute.FINANCE]: [
+    'consultarIndicadores',
+    'registrarDespesa',
+    'registrarReceita',
+    'calcularMeta',
+    'buscarConhecimento',
+  ],
+  [AgentRoute.SALES]: [
+    'consultarVendas',
+    'consultarProdutos',
+    'consultarClientes',
+    'registrarVenda',
+    'consulta_cep',
+    'consulta_cnpj',
+  ],
+  // Somente leitura por construção — é o que sustenta usar ANALYST como
+  // fallback do router: uma falha de roteamento nunca grava dado errado.
+  [AgentRoute.ANALYST]: [
+    'consultarIndicadores',
+    'consultarVendas',
+    'consultarProdutos',
+    'calcularMeta',
+    'buscarConhecimento',
+  ],
+  // Fora do domínio do negócio: sem tool nenhuma, de propósito.
+  [AgentRoute.GENERAL]: [],
+};
 
 @Injectable()
 export class ToolsProvider {
@@ -65,5 +107,46 @@ export class ToolsProvider {
     });
 
     return [...localTools, ...mcpTools];
+  }
+
+  // Catálogo completo particionado por especialista, de uma vez só.
+  //
+  // Devolve o mapa inteiro (e não uma rota por chamada) porque o único
+  // consumidor — o grafo multiagente — sempre precisa de todas: com um
+  // método por rota, o catálogo era remontado uma vez para cada uma, ou
+  // seja, as 9 tools locais eram instanciadas 3x por mensagem de chat.
+  async buildByRoute(): Promise<Record<AgentRoute, StructuredToolInterface[]>> {
+    const catalog = new Map(
+      (await this.build()).map((tool) => [tool.name, tool]),
+    );
+
+    const byRoute = {} as Record<AgentRoute, StructuredToolInterface[]>;
+    for (const route of Object.values(AgentRoute)) {
+      byRoute[route] = this.selectTools(route, catalog);
+    }
+    return byRoute;
+  }
+
+  private selectTools(
+    route: AgentRoute,
+    catalog: Map<string, StructuredToolInterface>,
+  ): StructuredToolInterface[] {
+    const tools: StructuredToolInterface[] = [];
+    for (const name of TOOLS_BY_ROUTE[route]) {
+      const tool = catalog.get(name);
+      if (tool) {
+        tools.push(tool);
+        continue;
+      }
+      // Tool MCP ausente é o servidor fora do ar: segue sem ela, em silêncio.
+      // Qualquer outro nome ausente é erro de digitação no mapa acima — e
+      // esse precisa aparecer, senão a tool some do agente sem nenhum sinal.
+      if (!MCP_TOOL_NAMES.has(name)) {
+        this.logger.warn(
+          `Tool "${name}" alocada à rota ${route} não existe no catálogo`,
+        );
+      }
+    }
+    return tools;
   }
 }

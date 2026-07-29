@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { AgentRoute } from '@prisma/client';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { IndicatorsService } from '../../finance/indicators.service';
 import { SalesService } from '../../sales/sales.service';
@@ -22,6 +23,15 @@ const LOCAL_TOOL_NAMES = [
   'buscarConhecimento',
 ];
 
+const MCP_TOOLS = ['consulta_cep', 'consulta_cnpj'];
+
+const ROUTES = [
+  AgentRoute.FINANCE,
+  AgentRoute.SALES,
+  AgentRoute.ANALYST,
+  AgentRoute.GENERAL,
+];
+
 function fakeMcpTool(name: string): StructuredToolInterface {
   return { name } as StructuredToolInterface;
 }
@@ -42,49 +52,173 @@ function buildProvider(mcpTools: StructuredToolInterface[]): ToolsProvider {
   );
 }
 
+function providerWithFullCatalog(): ToolsProvider {
+  return buildProvider(MCP_TOOLS.map(fakeMcpTool));
+}
+
 describe('ToolsProvider', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('monta as tools locais quando o MCP não oferece nenhuma', async () => {
-    const provider = buildProvider([]);
+  describe('build (catálogo completo)', () => {
+    it('monta as tools locais quando o MCP não oferece nenhuma', async () => {
+      const tools = await buildProvider([]).build();
 
-    const tools = await provider.build();
+      expect(tools.map((t) => t.name)).toEqual(LOCAL_TOOL_NAMES);
+    });
 
-    expect(tools.map((t) => t.name)).toEqual(LOCAL_TOOL_NAMES);
+    it('anexa as tools MCP depois das locais', async () => {
+      const tools = await providerWithFullCatalog().build();
+
+      expect(tools.map((t) => t.name)).toEqual([
+        ...LOCAL_TOOL_NAMES,
+        ...MCP_TOOLS,
+      ]);
+    });
+
+    it('descarta (com warn) tool MCP cujo nome colide com uma tool local', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const provider = buildProvider([
+        fakeMcpTool('consultarVendas'),
+        fakeMcpTool('consulta_cep'),
+      ]);
+
+      const tools = await provider.build();
+
+      // A local vence: colisão nunca pode derrubar o chat em request time.
+      expect(tools.map((t) => t.name)).toEqual([
+        ...LOCAL_TOOL_NAMES,
+        'consulta_cep',
+      ]);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0][0]).toContain('consultarVendas');
+    });
   });
 
-  it('anexa as tools MCP depois das locais', async () => {
-    const provider = buildProvider([
-      fakeMcpTool('consulta_cep'),
-      fakeMcpTool('consulta_cnpj'),
-    ]);
+  describe('buildByRoute', () => {
+    it('dá ao Financeiro o dinheiro que entra e sai, mais a base de conhecimento', async () => {
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.FINANCE
+      ];
 
-    const tools = await provider.build();
+      expect(tools.map((t) => t.name)).toEqual([
+        'consultarIndicadores',
+        'registrarDespesa',
+        'registrarReceita',
+        'calcularMeta',
+        'buscarConhecimento',
+      ]);
+    });
 
-    expect(tools.map((t) => t.name)).toEqual([
-      ...LOCAL_TOOL_NAMES,
-      'consulta_cep',
-      'consulta_cnpj',
-    ]);
-  });
+    it('dá ao Comercial o dia a dia de venda, estoque e cliente, mais as tools MCP', async () => {
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.SALES
+      ];
 
-  it('descarta (com warn) tool MCP cujo nome colide com uma tool local', async () => {
-    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-    const provider = buildProvider([
-      fakeMcpTool('consultarVendas'),
-      fakeMcpTool('consulta_cep'),
-    ]);
+      expect(tools.map((t) => t.name)).toEqual([
+        'consultarVendas',
+        'consultarProdutos',
+        'consultarClientes',
+        'registrarVenda',
+        'consulta_cep',
+        'consulta_cnpj',
+      ]);
+    });
 
-    const tools = await provider.build();
+    // Somente leitura por construção: é o que sustenta usar ANALYST como
+    // fallback do router — uma rota errada nunca grava dado errado.
+    it('dá ao Analista só tools de leitura', async () => {
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.ANALYST
+      ];
 
-    // A local vence: colisão nunca pode derrubar o chat em request time.
-    expect(tools.map((t) => t.name)).toEqual([
-      ...LOCAL_TOOL_NAMES,
-      'consulta_cep',
-    ]);
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy.mock.calls[0][0]).toContain('consultarVendas');
+      expect(tools.map((t) => t.name)).toEqual([
+        'consultarIndicadores',
+        'consultarVendas',
+        'consultarProdutos',
+        'calcularMeta',
+        'buscarConhecimento',
+      ]);
+      expect(tools.some((t) => t.name.startsWith('registrar'))).toBe(false);
+    });
+
+    it('não dá nenhuma tool ao Geral', async () => {
+      const tools = (await providerWithFullCatalog().buildByRoute())[
+        AgentRoute.GENERAL
+      ];
+
+      expect(tools).toEqual([]);
+    });
+
+    // Trava de desempenho: o catálogo é montado UMA vez e particionado. Numa
+    // versão anterior havia um método por rota, e cada chamada remontava o
+    // catálogo inteiro — as 9 tools locais eram instanciadas 3x por mensagem
+    // de chat. Sem este teste, dá para reintroduzir isso sem nada ficar
+    // vermelho, e o custo só apareceria sob carga.
+    it('consulta o catálogo MCP uma única vez para todas as rotas', async () => {
+      const getTools = jest.fn().mockResolvedValue(MCP_TOOLS.map(fakeMcpTool));
+      const provider = new ToolsProvider(
+        {} as IndicatorsService,
+        {} as SalesService,
+        {} as ProductsService,
+        {} as CustomersService,
+        {} as ExpensesService,
+        {} as RevenuesService,
+        {} as RagService,
+        { getTools } as unknown as McpToolsProvider,
+      );
+
+      await provider.buildByRoute();
+
+      expect(getTools).toHaveBeenCalledTimes(1);
+    });
+
+    it('devolve todas as rotas do enum, sem faltar nenhuma', async () => {
+      const byRoute = await providerWithFullCatalog().buildByRoute();
+
+      expect(Object.keys(byRoute).sort()).toEqual([...ROUTES].sort());
+    });
+
+    // Sem isto, adicionar uma tool nova e esquecer de alocá-la a uma rota
+    // some com ela do agente em silêncio — o modelo simplesmente nunca a vê.
+    it('não deixa nenhuma tool local órfã de rota', async () => {
+      const byRoute = await buildProvider([]).buildByRoute();
+      const alocadas = new Set<string>();
+
+      for (const route of ROUTES) {
+        for (const tool of byRoute[route]) {
+          alocadas.add(tool.name);
+        }
+      }
+
+      expect([...alocadas].sort()).toEqual([...LOCAL_TOOL_NAMES].sort());
+    });
+
+    // Um nome errado no mapa cairia como "tool ausente" e passaria batido;
+    // o warn é o que separa erro de digitação de servidor MCP fora do ar.
+    it('não loga warn quando o catálogo está completo', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+      await providerWithFullCatalog().buildByRoute();
+
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    // Degradação graciosa da Fase 3: mcp-server fora do ar não pode virar
+    // erro nem warn — é um estado esperado, não um defeito.
+    it('entrega o Comercial só com as locais quando o catálogo MCP vem vazio', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+      const tools = (await buildProvider([]).buildByRoute())[AgentRoute.SALES];
+
+      expect(tools.map((t) => t.name)).toEqual([
+        'consultarVendas',
+        'consultarProdutos',
+        'consultarClientes',
+        'registrarVenda',
+      ]);
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
   });
 });

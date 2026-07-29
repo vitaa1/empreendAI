@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { SystemMessage } from '@langchain/core/messages';
-import { MessageRole } from '@prisma/client';
+import { AgentRoute, MessageRole } from '@prisma/client';
+import { IterableReadableStream } from '@langchain/core/utils/stream';
 // `ai`/`@ai-sdk/langchain` são pacotes ESM-only (sem build CommonJS), e o
 // backend compila como CJS — import estático quebra o build (TS1479).
 // Os tipos são apagados na compilação, então só as chamadas em runtime
@@ -8,14 +8,15 @@ import { MessageRole } from '@prisma/client';
 import type { UIMessage, UIMessageChunk } from 'ai' with {
   'resolution-mode': 'import',
 };
-import { AgentGraphFactory } from './graph/agent-graph.factory';
-import { ToolsProvider } from './tools/tools.provider';
+import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
+import { ROUTER_STREAM_TAG } from './graph/router.node';
+import { tapGraph } from './graph/graph-tap';
+import { buildRouteChunk } from './route-part';
 import { ConversationsService } from './conversations/conversations.service';
 import {
   extractText,
   toLangChainMessages,
 } from './conversations/message.mapper';
-import { buildSystemPrompt } from '../prompts/system-prompt';
 import { normalizeToolOutput } from './tool-output.mapper';
 import { ToolCallCollector } from './conversations/tool-call-collector';
 
@@ -27,8 +28,7 @@ export class AgentService {
 
   constructor(
     private readonly conversationsService: ConversationsService,
-    private readonly toolsProvider: ToolsProvider,
-    private readonly graphFactory: AgentGraphFactory,
+    private readonly graphFactory: MultiAgentGraphFactory,
   ) {}
 
   async streamChat(
@@ -65,20 +65,41 @@ export class AgentService {
     const { toBaseMessages, toUIMessageStream } =
       await import('@ai-sdk/langchain');
     const [humanMessage] = await toBaseMessages([lastMessage]);
-    const graph = this.graphFactory.build(await this.toolsProvider.build());
-    const systemMessage = new SystemMessage(buildSystemPrompt());
+    // Grafo multiagente: o router escolhe o especialista lá dentro, então
+    // nem as tools nem o prompt são decididos aqui.
+    const graph = await this.graphFactory.build();
     const graphStream = graph.streamEvents(
-      {
-        messages: [
-          systemMessage,
-          ...toLangChainMessages(history),
-          humanMessage,
-        ],
-      },
+      { messages: [...toLangChainMessages(history), humanMessage] },
       { version: 'v2', configurable: { businessId } },
+      // Sem isto a decisão de rota — que também é uma chamada de LLM — vira
+      // texto no chat, e o usuário recebe a resposta duplicada.
+      { excludeTags: [ROUTER_STREAM_TAG] },
     );
 
-    const uiStream = toUIMessageStream(graphStream);
+    // A rota é decisão de grafo: não é texto nem tool, então o adapter a
+    // descartaria. O tap a colhe antes dele e o transform abaixo a injeta
+    // no stream como data part.
+    let route: AgentRoute | null = null;
+    // Acumula o rastro das tools deste turno (nome, argumentos, resultado,
+    // latência) a partir dos eventos do grafo. Vai para Message.toolCalls e
+    // é o que devolve os carimbos ao frontend depois de um recarregamento.
+    const toolCalls = new ToolCallCollector();
+    // O gerador vira ReadableStream porque o tipo declarado do adapter só
+    // admite AsyncIterable<AIMessageChunk> ou ReadableStream, e um gerador de
+    // StreamEvent não é nenhum dos dois (em runtime ele aceita qualquer async
+    // iterable — só a tipagem é mais estreita que o contrato real). É o mesmo
+    // utilitário que o próprio LangGraph usa para devolver streamEvents, então
+    // o que chega ao adapter tem exatamente a forma de antes — e sem cast.
+    const uiStream = toUIMessageStream(
+      IterableReadableStream.fromAsyncGenerator(
+        tapGraph(graphStream, {
+          onRoute: (chosen) => {
+            route = chosen;
+          },
+          onTool: (event) => toolCalls.record(event),
+        }),
+      ),
+    );
 
     // Não usamos a opção `onFinal` do toUIMessageStream: a lib chama onFinal
     // com o texto parcial mesmo quando o stream termina em erro (e chama de
@@ -90,29 +111,35 @@ export class AgentService {
     // os chunks — inclusive um eventual chunk de erro).
     let assistantText = '';
     let hadError = false;
-    // Acumula o rastro das tools deste turno (nome, argumentos, resultado,
-    // latência). Vai para Message.toolCalls e é o que devolve os carimbos
-    // ao frontend depois de um recarregamento.
-    const toolCalls = new ToolCallCollector();
+
+    // O router termina antes de o especialista escrever a primeira palavra,
+    // então emitir na primeira oportunidade coloca o carimbo de rota à
+    // frente de tudo — mesma ordem que o histórico reconstrói depois do F5.
+    let routeEmitted = false;
+    const emitRouteOnce = (
+      controller: TransformStreamDefaultController<UIMessageChunk>,
+    ): void => {
+      if (routeEmitted || route === null) return;
+      routeEmitted = true;
+      controller.enqueue(buildRouteChunk(route));
+    };
 
     return uiStream.pipeThrough(
       new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform: (chunk, controller) => {
+          emitRouteOnce(controller);
           if (chunk.type === 'text-delta') {
             assistantText += chunk.delta;
           }
-          if (chunk.type === 'tool-input-available') {
-            toolCalls.record(chunk);
-          }
-          if (chunk.type === 'tool-output-error') {
-            toolCalls.record(chunk);
-          }
           if (chunk.type === 'tool-output-available') {
-            // Registra o output já normalizado — o mesmo objeto de negócio
-            // que vai ao cliente, nunca o wire format cru do LangChain.
-            const output = normalizeToolOutput(chunk.output);
-            toolCalls.record({ ...chunk, output });
-            controller.enqueue({ ...chunk, output });
+            // Desembrulha o ToolMessage cru do LangChain antes de sair pela
+            // rede — o cliente lê o objeto de negócio, nunca o wire format.
+            // O rastro persistido não passa por aqui: vem dos eventos do
+            // grafo, via tapGraph.
+            controller.enqueue({
+              ...chunk,
+              output: normalizeToolOutput(chunk.output),
+            });
             return;
           }
           if (chunk.type === 'error') {
@@ -138,7 +165,7 @@ export class AgentService {
             conversationId,
             MessageRole.ASSISTANT,
             assistantText,
-            toolCalls.toJson(),
+            { toolCalls: toolCalls.toJson(), route },
           );
         },
       }),

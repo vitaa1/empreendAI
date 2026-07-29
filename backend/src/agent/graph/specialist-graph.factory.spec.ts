@@ -1,9 +1,14 @@
-import { AIMessageChunk, HumanMessage } from '@langchain/core/messages';
+import {
+  AIMessageChunk,
+  HumanMessage,
+  SystemMessage,
+  type BaseMessage,
+} from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { z } from 'zod';
 import { LLMProvider } from '../llm/llm-provider.interface';
-import { AgentGraphFactory } from './agent-graph.factory';
+import { SpecialistGraphFactory } from './specialist-graph.factory';
 
 function asyncIterableOf<T>(items: T[]): AsyncIterable<T> {
   return {
@@ -21,7 +26,7 @@ function asyncIterableOf<T>(items: T[]): AsyncIterable<T> {
   };
 }
 
-describe('AgentGraphFactory', () => {
+describe('SpecialistGraphFactory', () => {
   it('roda o loop ReAct: agent chama a tool, tool responde, agent finaliza', async () => {
     const stream = jest
       .fn()
@@ -54,8 +59,8 @@ describe('AgentGraphFactory', () => {
       schema: z.object({}),
     });
 
-    const factory = new AgentGraphFactory(llmProvider);
-    const graph = factory.build([fakeTool]);
+    const factory = new SpecialistGraphFactory(llmProvider);
+    const graph = factory.build([fakeTool], 'prompt de teste');
 
     const result = await graph.invoke(
       { messages: [new HumanMessage('oi')] },
@@ -87,8 +92,8 @@ describe('AgentGraphFactory', () => {
     const fakeModel = { bindTools } as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
-    const factory = new AgentGraphFactory(llmProvider);
-    const graph = factory.build([]);
+    const factory = new SpecialistGraphFactory(llmProvider);
+    const graph = factory.build([], 'prompt de teste');
 
     const result = await graph.invoke(
       { messages: [new HumanMessage('oi')] },
@@ -107,8 +112,8 @@ describe('AgentGraphFactory', () => {
     const fakeModel = { bindTools } as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
-    const factory = new AgentGraphFactory(llmProvider);
-    const graph = factory.build([]);
+    const factory = new SpecialistGraphFactory(llmProvider);
+    const graph = factory.build([], 'prompt de teste');
 
     await expect(
       graph.invoke(
@@ -158,8 +163,8 @@ describe('AgentGraphFactory', () => {
       },
     );
 
-    const factory = new AgentGraphFactory(llmProvider);
-    const graph = factory.build([falhaTool]);
+    const factory = new SpecialistGraphFactory(llmProvider);
+    const graph = factory.build([falhaTool], 'prompt de teste');
 
     const result = await graph.invoke(
       { messages: [new HumanMessage('vende 999 coxinhas')] },
@@ -174,12 +179,65 @@ describe('AgentGraphFactory', () => {
     );
   });
 
+  // O prompt do especialista depende da rota, então quem o injeta é o
+  // subgrafo, não o AgentService. Ele precisa ir na frente em TODA chamada
+  // do loop ReAct — inclusive na segunda, depois da tool responder: um
+  // especialista que perde o próprio papel no meio do turno passa a
+  // responder como o agente genérico da Fase 2.
+  it('prepende o system prompt em todas as chamadas do modelo, sem gravá-lo no estado', async () => {
+    const stream = jest
+      .fn()
+      .mockResolvedValueOnce(
+        asyncIterableOf([
+          new AIMessageChunk({
+            content: '',
+            tool_calls: [
+              { name: 'fake_tool', args: {}, id: 'call-1', type: 'tool_call' },
+            ],
+          }),
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asyncIterableOf([new AIMessageChunk({ content: 'pronto' })]),
+      );
+
+    const bindTools = jest.fn().mockReturnValue({ stream });
+    const fakeModel = { bindTools } as unknown as BaseChatModel;
+    const llmProvider: LLMProvider = { getModel: () => fakeModel };
+
+    const fakeTool = tool(async () => 'resultado da tool', {
+      name: 'fake_tool',
+      description: 'tool fake para teste do grafo',
+      schema: z.object({}),
+    });
+
+    const factory = new SpecialistGraphFactory(llmProvider);
+    const graph = factory.build([fakeTool], 'Você é o especialista X.');
+
+    const result = await graph.invoke(
+      { messages: [new HumanMessage('oi')] },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    for (const call of stream.mock.calls) {
+      const enviadas = call[0] as BaseMessage[];
+      expect(enviadas[0]).toBeInstanceOf(SystemMessage);
+      expect(enviadas[0].content).toBe('Você é o especialista X.');
+    }
+
+    // O system fica fora do estado — só o histórico real da conversa é
+    // acumulado (é ele que o AgentService persiste depois).
+    expect(result.messages.some((m) => m instanceof SystemMessage)).toBe(false);
+  });
+
   it('lança erro quando o modelo não suporta bindTools', () => {
     const fakeModel = {} as unknown as BaseChatModel;
     const llmProvider: LLMProvider = { getModel: () => fakeModel };
 
-    const factory = new AgentGraphFactory(llmProvider);
+    const factory = new SpecialistGraphFactory(llmProvider);
 
-    expect(() => factory.build([])).toThrow('não suporta tool calling');
+    expect(() => factory.build([], 'prompt de teste')).toThrow(
+      'não suporta tool calling',
+    );
   });
 });

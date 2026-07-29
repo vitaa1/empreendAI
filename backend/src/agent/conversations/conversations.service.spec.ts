@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { MessageRole } from '@prisma/client';
+import { AgentRoute, MessageRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConversationsService } from './conversations.service';
 
@@ -167,7 +167,7 @@ describe('ConversationsService', () => {
         'conv-1',
         MessageRole.ASSISTANT,
         'resposta',
-        toolCalls,
+        { toolCalls },
       );
 
       expect(prisma.message.create).toHaveBeenCalledWith({
@@ -176,6 +176,50 @@ describe('ConversationsService', () => {
           role: MessageRole.ASSISTANT,
           content: 'resposta',
           toolCalls,
+        },
+      });
+    });
+
+    it('grava a rota escolhida pelo router junto da resposta', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+      });
+      prisma.message.create.mockResolvedValue({});
+
+      await service.appendMessage(
+        'biz-1',
+        'conv-1',
+        MessageRole.ASSISTANT,
+        'resposta',
+        { route: AgentRoute.FINANCE },
+      );
+
+      expect(prisma.message.create).toHaveBeenCalledWith({
+        data: {
+          conversationId: 'conv-1',
+          role: MessageRole.ASSISTANT,
+          content: 'resposta',
+          route: AgentRoute.FINANCE,
+        },
+      });
+    });
+
+    // Mensagem do usuário nunca tem rota: quem é roteado é a resposta.
+    it('não grava rota quando ela não é informada', async () => {
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        businessId: 'biz-1',
+      });
+      prisma.message.create.mockResolvedValue({});
+
+      await service.appendMessage('biz-1', 'conv-1', MessageRole.USER, 'oi');
+
+      expect(prisma.message.create).toHaveBeenCalledWith({
+        data: {
+          conversationId: 'conv-1',
+          role: MessageRole.USER,
+          content: 'oi',
         },
       });
     });
@@ -192,7 +236,7 @@ describe('ConversationsService', () => {
         'conv-1',
         MessageRole.ASSISTANT,
         'resposta',
-        null,
+        { toolCalls: null },
       );
 
       expect(prisma.message.create).toHaveBeenCalledWith({

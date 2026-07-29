@@ -1,10 +1,9 @@
 import { BadRequestException, Logger } from '@nestjs/common';
-import { SystemMessage } from '@langchain/core/messages';
-import { MessageRole } from '@prisma/client';
+import { AgentRoute, MessageRole } from '@prisma/client';
 import type { UIMessage } from 'ai' with { 'resolution-mode': 'import' };
 import { ConversationsService } from './conversations/conversations.service';
-import { ToolsProvider } from './tools/tools.provider';
-import { AgentGraphFactory } from './graph/agent-graph.factory';
+import { MultiAgentGraphFactory } from './graph/multi-agent-graph.factory';
+import { ROUTER_STREAM_TAG } from './graph/router.node';
 
 // `@ai-sdk/langchain` é ESM-only e o AgentService o carrega via import()
 // dinâmico (ver comentário em agent.service.ts). Mockar um módulo ESM
@@ -49,9 +48,8 @@ describe('AgentService', () => {
       'ensureConversation' | 'loadHistory' | 'appendMessage'
     >
   >;
-  let toolsProvider: jest.Mocked<Pick<ToolsProvider, 'build'>>;
   let graphStreamEvents: jest.Mock;
-  let graphFactory: jest.Mocked<Pick<AgentGraphFactory, 'build'>>;
+  let graphFactory: jest.Mocked<Pick<MultiAgentGraphFactory, 'build'>>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -61,10 +59,9 @@ describe('AgentService', () => {
       loadHistory: jest.fn().mockResolvedValue([]),
       appendMessage: jest.fn().mockResolvedValue(undefined),
     };
-    toolsProvider = { build: jest.fn().mockResolvedValue(['fake-tool']) };
     graphStreamEvents = jest.fn().mockReturnValue('fake-graph-stream');
     graphFactory = {
-      build: jest.fn().mockReturnValue({ streamEvents: graphStreamEvents }),
+      build: jest.fn().mockResolvedValue({ streamEvents: graphStreamEvents }),
     };
 
     toBaseMessages.mockResolvedValue(['fake-human-message']);
@@ -92,8 +89,7 @@ describe('AgentService', () => {
   const buildService = () =>
     new AgentService(
       conversationsService as unknown as ConversationsService,
-      toolsProvider as unknown as ToolsProvider,
-      graphFactory as unknown as AgentGraphFactory,
+      graphFactory as unknown as MultiAgentGraphFactory,
     );
 
   it('lança BadRequestException quando a última mensagem não é do usuário', async () => {
@@ -145,15 +141,112 @@ describe('AgentService', () => {
     );
 
     expect(toBaseMessages).toHaveBeenCalledWith([messages[0]]);
-    expect(graphFactory.build).toHaveBeenCalledWith(['fake-tool']);
+
+    // Tools e prompt saíram daqui: quem os escolhe é o router, dentro do
+    // grafo multiagente (coberto em multi-agent-graph.factory.spec.ts). O
+    // AgentService só monta o estado inicial e cuida do stream.
+    expect(graphFactory.build).toHaveBeenCalledWith();
+
+    // O estado leva só a conversa real; nenhuma SystemMessage nele. O
+    // excludeTags impede que a chamada de LLM do router vire texto no chat
+    // (sem ele, a resposta chega duplicada ao usuário).
     expect(graphStreamEvents).toHaveBeenCalledWith(
-      { messages: [expect.any(SystemMessage), 'fake-human-message'] },
+      { messages: ['fake-human-message'] },
       { version: 'v2', configurable: { businessId: 'biz-1' } },
+      { excludeTags: [ROUTER_STREAM_TAG] },
     );
-    const [{ messages: graphMessages }] = graphStreamEvents.mock.calls[0];
-    const systemMessage = graphMessages[0] as SystemMessage;
-    expect(systemMessage.content).toContain('microempreendedores');
-    expect(toUIMessageStream).toHaveBeenCalledWith('fake-graph-stream');
+    // O adapter recebe o stream já com o tap de rota em volta, não o stream
+    // cru do grafo.
+    expect(toUIMessageStream).toHaveBeenCalledTimes(1);
+    const tapped = toUIMessageStream.mock.calls[0][0] as object;
+    expect(Symbol.asyncIterator in tapped).toBe(true);
+  });
+
+  // Caminho completo da rota: evento do grafo -> tap -> chunk data-route no
+  // stream -> coluna Message.route. É o que faz o carimbo aparecer ao vivo e
+  // sobreviver ao F5.
+  describe('rota do agente', () => {
+    // Espelha o adapter real: consome os eventos do grafo (é isso que faz o
+    // tapRoute, que é lazy, efetivamente rodar) e só então emite os chunks.
+    const drainThenEmit = (chunks: unknown[]) =>
+      toUIMessageStream.mockImplementation(
+        (events: AsyncIterable<unknown>) =>
+          new ReadableStream({
+            async start(controller) {
+              // Drenar é o ponto: o tapRoute é lazy e só roda quando o
+              // adapter consome. Os chunks de texto vêm da lista abaixo.
+              for await (const event of events) {
+                void event;
+              }
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          }),
+      );
+
+    const graphEventsOf = (events: unknown[]) => {
+      graphStreamEvents.mockImplementation(async function* () {
+        for (const event of events) yield event;
+      });
+    };
+
+    const routerEnd = (route: AgentRoute) => ({
+      event: 'on_chain_end',
+      name: 'router',
+      data: { output: { route } },
+    });
+
+    it('emite o chunk data-route antes do texto e persiste a rota', async () => {
+      graphEventsOf([routerEnd(AgentRoute.SALES)]);
+      drainThenEmit([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'ok' },
+        { type: 'text-end', id: 'run-1' },
+      ]);
+
+      const service = buildService();
+      const result = await service.streamChat('biz-1', 'conv-1', [
+        buildUserMessage('vendi 5 coxinhas'),
+      ]);
+      const chunks = await readAllChunks(result);
+
+      expect(chunks[0]).toEqual({
+        type: 'data-route',
+        data: { route: AgentRoute.SALES },
+      });
+      // Uma vez só, por mais chunks que passem depois dela.
+      expect(
+        chunks.filter((c) => (c as { type?: string }).type === 'data-route'),
+      ).toHaveLength(1);
+
+      expect(conversationsService.appendMessage).toHaveBeenNthCalledWith(
+        2,
+        'biz-1',
+        'conv-1',
+        MessageRole.ASSISTANT,
+        'ok',
+        { toolCalls: null, route: AgentRoute.SALES },
+      );
+    });
+
+    it('não emite carimbo de rota quando o router não decidiu', async () => {
+      graphEventsOf([{ event: 'on_chat_model_stream', name: 'modelo' }]);
+      drainThenEmit([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'ok' },
+        { type: 'text-end', id: 'run-1' },
+      ]);
+
+      const service = buildService();
+      const result = await service.streamChat('biz-1', 'conv-1', [
+        buildUserMessage('oi'),
+      ]);
+      const chunks = await readAllChunks(result);
+
+      expect(
+        chunks.some((c) => (c as { type?: string }).type === 'data-route'),
+      ).toBe(false);
+    });
   });
 
   it('acumula o texto do stream e persiste a resposta do assistente só depois que o stream termina', async () => {
@@ -176,8 +269,9 @@ describe('AgentService', () => {
       'conv-1',
       MessageRole.ASSISTANT,
       'Resposta final',
-      // null: turno sem tool nenhuma não grava rastro.
-      null,
+      // Turno sem tool e sem rota (o fake não emite evento de router) não
+      // grava rastro nenhum.
+      { toolCalls: null, route: null },
     );
   });
 
@@ -228,23 +322,40 @@ describe('AgentService', () => {
   it('persiste o rastro das tools do turno junto da resposta do assistente', async () => {
     // É o que permite os carimbos voltarem depois de um F5: sem isso, o
     // histórico recarrega só com texto e as tools executadas somem da tela.
-    toUIMessageStream.mockReturnValue(
-      streamOf([
-        {
-          type: 'tool-input-available',
-          toolCallId: 'call-1',
-          toolName: 'registrarVenda',
-          input: { itens: [{ produtoId: 'p1', quantidade: 5 }] },
-        },
-        {
-          type: 'tool-output-available',
-          toolCallId: 'call-1',
-          // Formato real em runtime: instância viva de ToolMessage, cujo
-          // content é a serialização do retorno da tool.
-          output: { content: JSON.stringify({ total: 32.5 }) },
-        },
-        { type: 'text-delta', delta: 'Venda registrada.' },
-      ]),
+    //
+    // O rastro vem dos EVENTOS DO GRAFO, não dos chunks do adapter. Uma
+    // versão anterior lia os chunks e escutava "tool-input-available", que o
+    // adapter nunca emite no caminho streamEvents — nada era persistido e
+    // nenhum teste falhava, porque o próprio teste inventava o chunk.
+    graphStreamEvents.mockImplementation(async function* () {
+      yield {
+        event: 'on_tool_start',
+        name: 'registrarVenda',
+        run_id: 'run-1',
+        data: { input: { input: '{"itens":[{"produtoId":"p1"}]}' } },
+      };
+      yield {
+        event: 'on_tool_end',
+        run_id: 'run-1',
+        // Formato real em runtime: instância viva de ToolMessage, cujo
+        // content é a serialização do retorno da tool.
+        data: { output: { content: JSON.stringify({ total: 32.5 }) } },
+      };
+    });
+    toUIMessageStream.mockImplementation(
+      (events: AsyncIterable<unknown>) =>
+        new ReadableStream({
+          async start(controller) {
+            for await (const event of events) {
+              void event;
+            }
+            controller.enqueue({
+              type: 'text-delta',
+              delta: 'Venda registrada.',
+            });
+            controller.close();
+          },
+        }),
     );
 
     const service = buildService();
@@ -259,15 +370,19 @@ describe('AgentService', () => {
       'conv-1',
       MessageRole.ASSISTANT,
       'Venda registrada.',
-      [
-        expect.objectContaining({
-          toolCallId: 'call-1',
-          toolName: 'registrarVenda',
-          // O output persistido é o já normalizado (objeto de negócio), não
-          // o wire format cru do LangChain.
-          output: { total: 32.5 },
-        }),
-      ],
+      {
+        toolCalls: [
+          expect.objectContaining({
+            toolCallId: 'run-1',
+            toolName: 'registrarVenda',
+            input: { itens: [{ produtoId: 'p1' }] },
+            // O output persistido é o já normalizado (objeto de negócio),
+            // não o wire format cru do LangChain.
+            output: { total: 32.5 },
+          }),
+        ],
+        route: null,
+      },
     );
   });
 

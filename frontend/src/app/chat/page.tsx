@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { UIMessage } from 'ai';
+import type { ChatUIMessage } from '@/lib/chat-message';
 import { clearToken, getToken } from '@/lib/auth';
 import { clearConversationId, getOrStartConversation, startConversation } from '@/lib/conversation';
 import { loadConversationHistory } from '@/lib/history';
@@ -10,7 +10,7 @@ import { ChatConversation } from '@/components/ChatConversation';
 
 interface LoadedConversation {
   id: string;
-  messages: UIMessage[];
+  messages: ChatUIMessage[];
 }
 
 // A página é o portão: resolve sessão, identidade da conversa e histórico

@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport, isDynamicToolUIPart, type UIMessage } from 'ai';
+import { DefaultChatTransport, isDataUIPart, isDynamicToolUIPart } from 'ai';
 import ReactMarkdown from 'react-markdown';
 import { getApiUrl, getToken, clearToken } from '@/lib/auth';
 import { clearConversationId } from '@/lib/conversation';
 import { resolveChatError } from '@/lib/chat-error';
 import { loadSuggestions, type Suggestion } from '@/lib/suggestions';
 import { StampBadge } from '@/components/StampBadge';
+import { RouteBadge } from '@/components/RouteBadge';
 import { SuggestionCards } from '@/components/SuggestionCards';
+import type { ChatUIMessage } from '@/lib/chat-message';
 
 const noSubscription = () => () => {};
 
@@ -30,7 +32,7 @@ function useMountedDate(): Date | null {
 
 interface ChatConversationProps {
   conversationId: string;
-  initialMessages: UIMessage[];
+  initialMessages: ChatUIMessage[];
   // A recuperação mora na página: é ela que troca o id e força a
   // remontagem. Daqui só se sinaliza o que aconteceu.
   onConversationReset: () => void;
@@ -49,7 +51,7 @@ export function ChatConversation({
   const now = useMountedDate();
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const { messages, sendMessage, status, error } = useChat({
+  const { messages, sendMessage, status, error } = useChat<ChatUIMessage>({
     id: conversationId,
     // Lido só na construção do Chat — por isso a página só monta este
     // componente depois de ter o histórico em mãos.
@@ -158,6 +160,9 @@ export function ChatConversation({
                         <ReactMarkdown>{part.text}</ReactMarkdown>
                       </div>
                     );
+                  }
+                  if (isDataUIPart(part) && part.type === 'data-route') {
+                    return <RouteBadge key={partIndex} route={part.data.route} />;
                   }
                   if (isDynamicToolUIPart(part)) {
                     // O carimbo é inline-flex (largura no tamanho do

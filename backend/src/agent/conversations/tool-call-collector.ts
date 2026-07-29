@@ -1,3 +1,5 @@
+import { normalizeToolOutput } from '../tool-output.mapper';
+
 // Rastro das tools de um turno, persistido em Message.toolCalls. Serve a
 // dois propósitos de uma vez: observabilidade (qual tool rodou, com quais
 // argumentos, quanto demorou) e reconstrução dos carimbos no frontend
@@ -12,17 +14,38 @@ export interface PersistedToolCall {
   latencyMs?: number;
 }
 
-// Só os campos que interessam aqui: o tipo real do chunk (UIMessageChunk)
-// vem de um pacote ESM-only e é uma união enorme — depender dele nesta
-// fronteira traria a interop CJS/ESM para dentro de uma classe que só lê
-// três campos.
-interface ToolChunkLike {
-  type: string;
-  toolCallId?: string;
-  toolName?: string;
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
+// Eventos do grafo, não chunks do protocolo de UI.
+//
+// A versão anterior lia os chunks do @ai-sdk/langchain e escutava
+// "tool-input-available" — que o adapter, no caminho streamEvents, NUNCA
+// emite (ele manda "tool-input-start"). Resultado: nada era persistido e os
+// carimbos sumiam no F5, sem nenhum teste falhando. Ler o evento do grafo
+// tira essa dependência do vocabulário de chunks de uma lib de terceiros e
+// ainda dá acesso aos argumentos, que o adapter descarta.
+export interface ToolGraphEvent {
+  event: string;
+  name?: string;
+  run_id?: string;
+  data?: { input?: unknown; output?: unknown; error?: unknown };
+}
+
+// Os argumentos chegam aninhados e serializados: { input: '{"mes":"..."}' }.
+function extractInput(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const inner = (raw as { input?: unknown }).input;
+  if (typeof inner !== 'string') return raw;
+  try {
+    return JSON.parse(inner);
+  } catch {
+    return inner;
+  }
+}
+
+// O data.error do LangGraph concatena a mensagem com o stack completo, que
+// carrega caminhos de arquivo do servidor. Este texto é persistido e volta
+// ao cliente no histórico da conversa — só a primeira linha pode passar.
+function extractErrorMessage(raw: unknown): string {
+  return String(raw ?? 'Erro na execução da tool').split('\n')[0];
 }
 
 export class ToolCallCollector {
@@ -34,33 +57,34 @@ export class ToolCallCollector {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  record(chunk: ToolChunkLike): void {
-    if (!chunk.toolCallId) return;
+  record(event: ToolGraphEvent): void {
+    const id = event.run_id;
+    if (!id) return;
 
-    if (chunk.type === 'tool-input-available' && chunk.toolName) {
-      this.calls.set(chunk.toolCallId, {
-        toolCallId: chunk.toolCallId,
-        toolName: chunk.toolName,
-        input: chunk.input,
+    if (event.event === 'on_tool_start') {
+      // Sem nome não há carimbo possível, e um anônimo seria pior que nenhum.
+      if (!event.name) return;
+      this.calls.set(id, {
+        toolCallId: id,
+        toolName: event.name,
+        input: extractInput(event.data?.input),
       });
-      this.startedAt.set(chunk.toolCallId, this.now());
+      this.startedAt.set(id, this.now());
       return;
     }
 
-    // Sem o chunk de input não há toolName, e um carimbo anônimo seria pior
-    // que nenhum — a saída órfã é descartada.
-    const call = this.calls.get(chunk.toolCallId);
+    const call = this.calls.get(id);
     if (!call) return;
 
-    if (chunk.type === 'tool-output-available') {
-      call.output = chunk.output;
-    } else if (chunk.type === 'tool-output-error') {
-      call.errorText = chunk.errorText;
+    if (event.event === 'on_tool_end') {
+      call.output = normalizeToolOutput(event.data?.output);
+    } else if (event.event === 'on_tool_error') {
+      call.errorText = extractErrorMessage(event.data?.error);
     } else {
       return;
     }
 
-    const started = this.startedAt.get(chunk.toolCallId);
+    const started = this.startedAt.get(id);
     if (started !== undefined) {
       call.latencyMs = this.now() - started;
     }

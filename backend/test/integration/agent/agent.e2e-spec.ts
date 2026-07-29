@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { AgentRoute } from '@prisma/client';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import {
@@ -116,6 +117,34 @@ describe('Agent chat (e2e)', () => {
     expect(messages[1]).toMatchObject({
       role: 'ASSISTANT',
       content: FAKE_ANSWER,
+    });
+
+    // O FakeListChatModel responde texto puro, então o withStructuredOutput
+    // do router lança e ele cai no fallback — que é ANALYST justamente por
+    // ser o único especialista sem tool de escrita. Este é o caminho de
+    // degradação real, não um artefato do teste.
+    expect(messages[0].route).toBeNull();
+    expect(messages[1].route).toBe(AgentRoute.ANALYST);
+  });
+
+  // A rota precisa voltar pelo endpoint de histórico, senão o carimbo
+  // aparece ao vivo e some no F5.
+  it('devolve a rota no histórico da conversa', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/api/v1/agent/conversations/${conversationId}/messages`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    const assistant = (
+      response.body as {
+        role: string;
+        parts: { type: string; data?: unknown }[];
+      }[]
+    ).find((m) => m.role === 'assistant');
+
+    expect(assistant?.parts[0]).toEqual({
+      type: 'data-route',
+      data: { route: AgentRoute.ANALYST },
     });
   });
 
