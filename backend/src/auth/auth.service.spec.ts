@@ -135,6 +135,7 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'demo@empreendai.com',
+        name: 'Demo',
         password: hashedPassword,
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
@@ -147,6 +148,12 @@ describe('AuthService', () => {
 
       expect(tokens.accessToken).toEqual(expect.any(String));
       expect(tokens.refreshToken).toEqual(expect.any(String));
+      expect(tokens.user).toEqual({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        name: 'Demo',
+        business: { id: 'biz-1', name: 'Loja da Demo' },
+      });
 
       const decoded = jwtService.decode(tokens.accessToken) as {
         sub: string;
@@ -162,6 +169,7 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'demo@empreendai.com',
+        name: 'Demo',
         password: hashedPassword,
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
@@ -189,6 +197,7 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'demo@empreendai.com',
+        name: 'Demo',
         password: hashedPassword,
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
@@ -221,6 +230,7 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'demo@empreendai.com',
+        name: 'Demo',
         password: hashedPassword,
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });

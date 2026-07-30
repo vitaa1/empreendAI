@@ -52,6 +52,10 @@ export interface AuthTokens {
   refreshToken: string;
 }
 
+export interface LoginResult extends AuthTokens {
+  user: SafeUser;
+}
+
 interface RefreshTokenPayload {
   sub: string;
   email: string;
@@ -112,7 +116,7 @@ export class AuthService {
     return this.toSafeUser(user);
   }
 
-  async login(dto: LoginDto): Promise<AuthTokens> {
+  async login(dto: LoginDto): Promise<LoginResult> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
       include: { business: true },
@@ -132,7 +136,11 @@ export class AuthService {
 
     const tokens = this.buildTokens(user.id, user.email, user.business.id);
     await this.persistRefreshToken(user.id, tokens.refreshToken);
-    return tokens;
+    // O controller extrai refreshToken pro cookie httpOnly e nunca o repassa
+    // no corpo — user vem daqui (já carregado com business) para o
+    // frontend não precisar de uma segunda ida a /auth/me só para saber
+    // quem logou.
+    return { ...tokens, user: this.toSafeUser(user) };
   }
 
   // Rotação: um refresh token só pode ser usado uma vez. O hash salvo é

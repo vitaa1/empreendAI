@@ -36,4 +36,15 @@ describe('Rate limiting de auth (e2e)', () => {
     }
     expect(last!.status).toBe(429);
   });
+
+  // /auth/refresh exige um JWT assinado, mas ainda é superfície de força
+  // bruta (achado da revisão de segurança) — mesmo limite dos outros dois.
+  it('limita POST /auth/refresh além do limite configurado', async () => {
+    const server = app.getHttpServer();
+    let last: request.Response;
+    for (let i = 0; i <= AUTH_THROTTLE_LIMIT; i++) {
+      last = await request(server).post('/api/v1/auth/refresh');
+    }
+    expect(last!.status).toBe(429);
+  });
 });
