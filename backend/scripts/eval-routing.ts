@@ -7,7 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { HumanMessage } from '@langchain/core/messages';
 import { AgentRoute } from '@prisma/client';
 import { GeminiLlmProvider } from '../src/agent/llm/gemini-llm.provider';
-import { createRouterNode } from '../src/agent/graph/router.node';
+import { createRouteDecider } from '../src/agent/graph/router.node';
 import {
   computeAccuracy,
   type EvalResult,
@@ -15,8 +15,8 @@ import {
 import { ROUTING_GOLDEN_SET } from './routing-golden-set';
 
 // Espaça as chamadas — não por causa da cota diária (15 chamadas não
-// chegam perto do limite), mas para não estourar rate limit por segundo
-// da API em execução sequencial rápida.
+// chegam perto do limite em dia normal), mas para não estourar rate limit
+// por segundo da API em execução sequencial rápida.
 const DELAY_BETWEEN_CALLS_MS = 1000;
 
 function sleep(ms: number): Promise<void> {
@@ -24,29 +24,35 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const router = createRouterNode(new GeminiLlmProvider(new ConfigService()));
+  // createRouteDecider, não createRouterNode: o nó do grafo engole
+  // qualquer erro (cota estourada, API fora do ar, rota inválida) e
+  // devolve ANALYST sem distinguir isso no retorno — só no log. Foi
+  // exatamente essa lacuna que corrompeu silenciosamente uma medição real
+  // deste golden set em 30/07/2026 (cota estourou no meio da execução, e
+  // as respostas seguintes viraram ANALYST-por-fallback misturadas sem
+  // aviso às respostas genuínas). createRouteDecider expõe `fallback`
+  // para este script poder separar os dois casos de verdade.
+  const decide = createRouteDecider(new GeminiLlmProvider(new ConfigService()));
   const results: EvalResult[] = [];
-  const errors: {
-    question: string;
-    expectedRoute: AgentRoute;
-    error: string;
-  }[] = [];
+  const degraded: { question: string; expectedRoute: AgentRoute }[] = [];
 
   for (const goldenCase of ROUTING_GOLDEN_SET) {
-    try {
-      const { route } = await router({
-        messages: [new HumanMessage(goldenCase.question)],
+    const { route, fallback } = await decide([
+      new HumanMessage(goldenCase.question),
+    ]);
+    if (fallback) {
+      // Não conta como decisão do modelo: um fallback não mede a
+      // qualidade do roteamento, mede que algo (cota, rede, parse) deu
+      // errado nessa chamada específica.
+      degraded.push({
+        question: goldenCase.question,
+        expectedRoute: goldenCase.expectedRoute,
       });
+    } else {
       results.push({
         question: goldenCase.question,
         expectedRoute: goldenCase.expectedRoute,
         actualRoute: route,
-      });
-    } catch (error) {
-      errors.push({
-        question: goldenCase.question,
-        expectedRoute: goldenCase.expectedRoute,
-        error: error instanceof Error ? error.message : String(error),
       });
     }
     await sleep(DELAY_BETWEEN_CALLS_MS);
@@ -68,20 +74,24 @@ async function main(): Promise<void> {
 
   const wrong = results.filter((r) => r.actualRoute !== r.expectedRoute);
   if (wrong.length > 0) {
-    console.log('\n=== Erros ===');
+    console.log('\n=== Erros (roteou errado) ===');
     for (const w of wrong) {
       console.log(
         `"${w.question}" — esperado ${w.expectedRoute}, veio ${w.actualRoute}`,
       );
     }
   }
-  if (errors.length > 0) {
+
+  if (degraded.length > 0) {
     console.log(
-      '\n=== Falhas (exceção na chamada, fora da métrica de acurácia) ===',
+      `\n=== ATENÇÃO: ${degraded.length}/${ROUTING_GOLDEN_SET.length} caso(s) caíram em fallback (cota/erro na chamada) — NÃO contam na acurácia acima ===`,
     );
-    for (const e of errors) {
-      console.log(`"${e.question}" (esperado ${e.expectedRoute}): ${e.error}`);
+    for (const d of degraded) {
+      console.log(`"${d.question}" (esperado ${d.expectedRoute})`);
     }
+    console.log(
+      'A acurácia acima é só sobre as chamadas que o modelo respondeu de verdade. Rode de novo com a cota cheia para um resultado completo.',
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { Logger } from '@nestjs/common';
 import { LLMProvider } from '../llm/llm-provider.interface';
 import {
+  createRouteDecider,
   createRouterNode,
   ROUTER_HISTORY_WINDOW,
   ROUTER_STREAM_TAG,
@@ -207,5 +208,52 @@ describe('createRouterNode', () => {
     expect(() => createRouterNode(provider)).toThrow(
       'não suporta saída estruturada',
     );
+  });
+});
+
+// createRouterNode não expõe se a rota veio de uma decisão real ou do
+// fallback — é o formato exato que o grafo espera, e adicionar um campo a
+// mais arriscaria não bater com o schema de estado do LangGraph. Quem
+// precisa da distinção (o script de avaliação do golden set) usa esta
+// função em vez de createRouterNode.
+describe('createRouteDecider', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('devolve fallback: false quando o modelo decide de verdade', async () => {
+    const { provider } = providerReturning({ route: AgentRoute.FINANCE });
+    const decide = createRouteDecider(provider);
+
+    const result = await decide([new HumanMessage('quanto gastei?')]);
+
+    expect(result).toEqual({ route: AgentRoute.FINANCE, fallback: false });
+  });
+
+  // É exatamente o caso que corrompeu uma medição real do golden set: a
+  // cota do Gemini estourou no meio da execução, createRouterNode absorveu
+  // o erro e devolveu ANALYST sem nada distinguir no retorno — quem chama
+  // só via isso pelos logs do RouterNode, não pelo valor de retorno.
+  it('devolve fallback: true quando a chamada ao modelo lança (ex.: cota estourada)', async () => {
+    const provider = providerThrowing(new Error('429 Too Many Requests'));
+    const decide = createRouteDecider(provider);
+
+    const result = await decide([new HumanMessage('oi')]);
+
+    expect(result).toEqual({ route: AgentRoute.ANALYST, fallback: true });
+  });
+
+  it('devolve fallback: true quando o modelo devolve uma rota fora do enum', async () => {
+    const { provider } = providerReturning({ route: 'JURIDICO' });
+    const decide = createRouteDecider(provider);
+
+    const result = await decide([new HumanMessage('oi')]);
+
+    expect(result).toEqual({ route: AgentRoute.ANALYST, fallback: true });
   });
 });

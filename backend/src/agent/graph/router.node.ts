@@ -52,9 +52,22 @@ export interface RouterState {
   messages: BaseMessage[];
 }
 
-export function createRouterNode(
+export interface RouteDecision {
+  route: AgentRoute;
+  fallback: boolean;
+}
+
+// Núcleo do roteamento, sem a amarra do formato de retorno que o grafo
+// exige (LangGraph só reconhece as chaves declaradas em
+// MultiAgentAnnotation — acrescentar `fallback` ali arriscaria não bater
+// com o schema de estado). `createRouterNode`, abaixo, é só um wrapper
+// fino que descarta `fallback` antes de devolver ao grafo; quem precisa
+// da distinção (ex.: scripts/eval-routing.ts, pra não confundir uma
+// decisão real com uma cota estourada caindo em ANALYST) usa esta função
+// diretamente.
+export function createRouteDecider(
   llmProvider: LLMProvider,
-): (state: RouterState) => Promise<{ route: AgentRoute }> {
+): (messages: BaseMessage[]) => Promise<RouteDecision> {
   const logger = new Logger('RouterNode');
   const model = llmProvider.getModel();
   if (!model.withStructuredOutput) {
@@ -65,18 +78,15 @@ export function createRouterNode(
   // Montado uma vez, fora do nó: o bind do schema não depende do turno.
   const router = model.withStructuredOutput(routeSchema, { name: 'rotear' });
 
-  return async (state) => {
-    const recent = state.messages.slice(-ROUTER_HISTORY_WINDOW);
+  return async (messages) => {
+    const recent = messages.slice(-ROUTER_HISTORY_WINDOW);
     const startedAt = Date.now();
 
     // Log estruturado do desfecho, sempre — inclusive no fallback. Sem ele,
     // uma degradação sistêmica de roteamento (todo turno caindo em ANALYST
     // porque o structured output parou de funcionar) seria invisível: as
     // respostas continuariam chegando, só que sempre pelo agente errado.
-    const decide = (
-      route: AgentRoute,
-      fallback: boolean,
-    ): { route: AgentRoute } => {
+    const decide = (route: AgentRoute, fallback: boolean): RouteDecision => {
       logger.log(
         JSON.stringify({
           evento: 'roteamento',
@@ -85,7 +95,7 @@ export function createRouterNode(
           latenciaMs: Date.now() - startedAt,
         }),
       );
-      return { route };
+      return { route, fallback };
     };
 
     try {
@@ -118,5 +128,15 @@ export function createRouterNode(
       );
       return decide(FALLBACK_ROUTE, true);
     }
+  };
+}
+
+export function createRouterNode(
+  llmProvider: LLMProvider,
+): (state: RouterState) => Promise<{ route: AgentRoute }> {
+  const decideRoute = createRouteDecider(llmProvider);
+  return async (state) => {
+    const { route } = await decideRoute(state.messages);
+    return { route };
   };
 }
