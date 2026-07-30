@@ -427,6 +427,10 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 
 **Correção:** `@nestjs/platform-express` fixado também no `package.json` da raiz (mesma versão do `backend/package.json`), forçando o npm a hoisteá-lo para o mesmo nível de `@nestjs/core`. Isso não é elegante — é um contorno de uma particularidade de resolução do Node em monorepos — mas é o mínimo necessário sem reescrever a estratégia de workspaces do projeto. Qualquer novo pacote de infraestrutura do NestJS com peerDependency em `@nestjs/core` (ex.: `@nestjs/schedule`, `@nestjs/bull`) pode reabrir o mesmo problema; o sintoma é sempre "funciona no `npm test`, quebra no container".
 
+**Armadilha do `deleteOutDir` com o cache incremental do TypeScript.** `nest-cli.json` tem `deleteOutDir: true`, que apaga `backend/dist/` toda vez que `nest start --watch` inicia. Isso por si só é inofensivo — o problema é que a limpeza **não inclui** `tsconfig.build.tsbuildinfo`, o cache de build incremental do `tsc` (`incremental: true` no `tsconfig.json`). Na sequência, o compilador em modo watch lê esse cache, constata que nenhum arquivo-fonte mudou desde o último build registrado nele, e **não reemite nada** — mesmo com `dist/` recém-esvaziado por baixo. O sintoma é sempre o mesmo: o terminal mostra `Found 0 errors`, e logo depois `node` falha com `Cannot find module '.../dist/main'`. Diagnosticado batendo de frente em 30/07/2026: rodar `tsc -p tsconfig.build.json` manualmente com o `.tsbuildinfo` presente e `dist/` vazio reproduzia o bug de forma 100% determinística (zero arquivos emitidos, exit code 0); apagando `.tsbuildinfo` antes, o mesmo comando emitia os 286 arquivos esperados.
+
+**Correção:** `incremental: false` em `backend/tsconfig.build.json`. O ganho de velocidade do incremental não compensa correr esse risco toda vez que o watcher reinicia — o projeto é pequeno o bastante para que um build completo a cada início seja imperceptível.
+
 ---
 
 ## 13. Diferenciais (ordem de valor)
