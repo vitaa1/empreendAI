@@ -262,7 +262,7 @@ As razões honestas são duas, e uma delas é de portfólio:
 1. **Demonstrar orquestração multiagente** — é um objetivo declarado do projeto (`CLAUDE.md`: "demonstrar Engenharia de IA em nível profissional"), e router + especialistas é o padrão que se espera ver. Motivo legítimo, desde que dito como é: a arquitetura veio antes da necessidade medida.
 2. **Separação real de responsabilidades** — cada especialista carrega só as tools e as instruções do seu domínio (ex.: a regra de resolver nome→id antes de registrar venda só interessa ao Comercial), e **roteamento visível** é um entregável de explicabilidade, um nível acima dos carimbos de tool.
 
-O caminho para transformar isto numa alegação técnica de verdade seria um golden set de perguntas com a rota/tool esperada, comparando agente único vs. especialistas. Não foi feito. `[Fase 5]`
+**Entregue na Fase 5:** um golden set de 15 perguntas com a rota esperada (`backend/scripts/routing-golden-set.ts`, 3–4 por rota, incluindo os casos-armadilha do próprio `router_prompt.md` — MEI/DAS em `FINANCE`, simulação em `ANALYST`), medido contra o Gemini real via `npm run eval:routing` (fora do CI, o resultado flutua entre execuções). Acurácia registrada: <!-- PENDENTE: rodar de novo com a cota diária do Gemini cheia (a execução em 30/07/2026 esbarrou no limite de 20 req/dia no meio do golden set e caiu no fallback ANALYST a partir da 5ª pergunta — os números não são representativos, não registrados aqui de propósito). -->.
 
 **Router** (`agent/graph/router.node.ts`): uma chamada de LLM com `withStructuredOutput` sobre um enum Zod — não heurística de palavra-chave, que quebraria em follow-up como "e o mês passado?". Lê as **últimas 4 mensagens** (≈2 turnos) justamente para o follow-up herdar o assunto. Custo: **+1 chamada de LLM por turno**, sem streaming e com prompt curto; zero query nova ao banco. A latência não foi medida — o `router.node.ts` loga `latenciaMs` por decisão em log estruturado, então dá para medir em qualquer execução real em vez de estimar aqui.
 
@@ -437,13 +437,21 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 
 O refresh token nunca trafega no corpo das respostas — só num cookie `httpOnly`, `sameSite:'lax'`, `path:'/api/v1/auth'`. Isso restringe a superfície de CSRF a `/auth/refresh` (o único endpoint que autentica só pelo cookie; `/auth/logout` exige Bearer via `JwtAuthGuard`), e só é seguro **porque a rota é POST**: `sameSite:'lax'` não acompanha requisições cross-site de método não-seguro, só navegação de topo (GET) — virar GET reabriria a necessidade de um CSRF token dedicado, hoje ausente por essa garantia.
 
+**Docker de produção (Fase 5).** Os três Dockerfiles viraram multi-stage: um estágio `builder` compila com todas as dependências (inclusive as de build — TypeScript, `@nestjs/cli`, a CLI do `prisma`), e um estágio final de runtime instala só dependências de produção (`npm ci --omit=dev`) e copia apenas o já compilado (`dist/`, ou `.next/standalone` no frontend) — nada de código-fonte nem devDependencies na imagem que roda de verdade. `docker-compose.prod.yml` (separado do `docker-compose.yml` de dev, que continua com bind mount e hot-reload) não tem override de comando nem bind mount, e inclui um serviço one-shot `migrate` (`target: builder`, já que a CLI do prisma não existe no runtime) que roda `prisma migrate deploy` e precisa terminar com sucesso antes do backend subir (`depends_on` + `service_completed_successfully`).
+
+**Duas armadilhas reais encontradas e corrigidas:**
+- O frontend usa Tailwind v4, cujo binário nativo (`@tailwindcss/oxide`) tem uma variante por libc — o npm resolveu a variante glibc mesmo rodando dentro de uma imagem Alpine (musl), quebrando o build. Corrigido trocando a base do frontend de `node:22-alpine` para `node:22-slim` (Debian/glibc); backend e mcp-server continuam em Alpine, sem esse problema.
+- O `server.js` gerado pelo Next standalone faz `process.env.HOSTNAME || '0.0.0.0'`, mas o Docker injeta `HOSTNAME=<id do container>` automaticamente em **todo** container — o fallback nunca era alcançado, e o servidor bindava só na interface de bridge do container (resolvida a partir desse hostname), nunca em `127.0.0.1`. Funcionava por fora via port publishing (por isso passou despercebido em testes de fora do container), mas quebrava qualquer chamada feita de dentro do próprio container — como um healthcheck. Corrigido fixando `ENV HOSTNAME=0.0.0.0` na imagem.
+
+**`NODE_ENV=production` já vem fixado nas três imagens de runtime** — fecha, de fato, o gap do parágrafo anterior: o cookie do refresh token só é `Secure` (HTTPS-only) quando essa variável está setada, e antes do Docker de produção ela nunca era definida em lugar nenhum.
+
 ---
 
 ## 13. Diferenciais (ordem de valor)
 
 1. **Explicação de decisões** — mostrar tools usadas. _Quase grátis_ (já logamos). Alto impacto de portfólio.
 2. **Sugestões proativas** — alerta de estoque baixo / caixa negativo. Uma query + um card. `[Fase 3]`
-3. **Memória de conversas** — entregue na Fase 3: a conversa (texto **e** carimbos das tools) sobrevive ao recarregamento da página. **Limitação conhecida:** o frontend guarda um único `conversationId` no `localStorage` e o logout o apaga — necessário para que outro usuário no mesmo navegador não herde a conversa e receba 403 em toda mensagem. Consequência: ao relogar, mesmo o próprio dono começa uma conversa nova, e as anteriores (que continuam no banco, íntegras) ficam inacessíveis pela interface. Duas saídas, nesta ordem de custo: guardar o id **por usuário** (`conversationId:<userId>`, resolve o relogin sem abrir vazamento) ou uma **lista de conversas** na lateral + endpoint de listagem, que torna o problema irrelevante. `[Fase 4/5]`
+3. **Memória de conversas** — entregue na Fase 3: a conversa (texto **e** carimbos das tools) sobrevive ao recarregamento da página. **Limitação resolvida na Fase 5:** a chave do `localStorage` virou `conversationId:<userId>` (em vez de uma chave fixa) — dois usuários no mesmo navegador nunca mais compartilham conversa, e nem logout nem sessão expirada precisam mais limpar o id: o mesmo usuário relogando sempre retoma de onde parou. Uma **lista de conversas** na lateral (múltiplas conversas por usuário, não só a última) continua fora de escopo.
 4. **Upload de NF/extrato (PDF/Excel)** — extração via LLM. Bom, mas pesado. Cogitado para a Fase 4 e deixado de fora por decisão consciente (só um diferencial foi escolhido: modo simulação). `[Fase 5]`
 5. **Modo simulação** — entregue na Fase 4: "e se eu aumentar preços 10%?" projeta faturamento/despesa/lucro/margem sem persistir (tool `simularCenario`, exclusiva do `ANALYST`, detalhada em §6). **Limitação assumida:** volume de vendas constante — a projeção não modela elasticidade de demanda, e o agente é instruído a declarar essa premissa em toda resposta.
 6. **Tarefas agendadas** — relatório diário/semanal. Cogitado para a Fase 4 e deixado de fora pelo mesmo motivo do item acima. `[Fase 5]`
@@ -467,28 +475,47 @@ pgvector + ingestão + tool de conhecimento. MCP server com 2–3 tools. Sugest�
 **Fase 4 — Multiagente + diferenciais**
 Router + agentes Financeiro/Comercial/Analista (+ rota `GENERAL`), com a rota visível na UI e persistida. Diferencial escolhido: **modo simulação**. Upload de documentos e agendamento ficaram fora do escopo. → _Critério: roteamento visível + 1–2 diferenciais avançados._
 
-**Fase 5 — Robustez**
-Testes (tools e fluxo do agente primeiro), rate limit, observabilidade completa, README profissional, deploy. Itens nomeados (dívidas registradas nas fases anteriores):
+**Fase 5 — Robustez ✅ CONCLUÍDA**
+Testes, rate limit, observabilidade, auth endurecida, Docker de produção, golden set, README profissional. Itens entregues (dívidas registradas nas fases anteriores, todas fechadas):
 
-- **Observabilidade do agente** — ~~gravar `Message.toolCalls`~~ (feito na Fase 3: nome, argumentos, resultado e latência de cada tool são persistidos e alimentam os carimbos após recarregar a página). Falta ainda **logar a latência do LLM** e os tokens de entrada/saída (`usage_metadata`, que o `AIMessage` do LangChain já expõe).
-- **Filtro de exceção global + exceções customizadas** — hoje só o caminho do stream do agente loga erros; exceções inesperadas viram 500 sem log estruturado.
-- **Endurecer autenticação no frontend** — JWT em `localStorage` foi decisão consciente da Fase 2 (simplicidade); avaliar cookie httpOnly + refresh token.
-- **Rate limiting** (`@nestjs/throttler`) — prioridade em `/agent/chat` (custo de LLM por requisição) e `/agent/conversations/:id/messages`: este último responde 403 para conversa de outro negócio e 404 para inexistente, e hoje a única barreira contra sondagem é a entropia do UUID v4. Vale junto reavaliar se o par 403/404 deve virar 404 em ambos os casos — o frontend usa a distinção para trocar de conversa antes de falhar, então a mudança tem custo de UX.
+- ~~**Observabilidade do agente**~~ — entregue: `graph-tap.ts` loga nó, rota, `conversationId`, modelo, latência e tokens (`usage_metadata`) de cada chamada de LLM. Detalhe em §11.
+- ~~**Filtro de exceção global + exceções customizadas**~~ — entregue: filtro `@Catch()` único (`AllExceptionsFilter`) via `APP_FILTER`, `HttpException` passa intacta, `PrismaClientKnownRequestError` (P2025) vira 404, qualquer erro desconhecido vira 500 genérico + log estruturado.
+- ~~**Endurecer autenticação no frontend**~~ — entregue: refresh token rotativo, secret dedicado, cookie `httpOnly`, sessão única com detecção de reuso. Detalhe em §12.
+- ~~**Rate limiting**~~ (`@nestjs/throttler`) — entregue: limite geral (env-configurável) + limites apertados em `/auth/*` (5/min), `/agent/chat` (10/min) e `/agent/conversations/:id/messages` (30/min). O par 403/404 do endpoint de mensagens foi mantido como estava (decisão consciente — o frontend usa a distinção para trocar de conversa antes de falhar); o rate limit é a mitigação escolhida contra sondagem de UUID, não a troca do código de status.
+- **Docker de produção** — três Dockerfiles multi-stage (sem devDependencies nem código-fonte na imagem final), Next.js com `output:'standalone'`, `docker-compose.prod.yml` com migration automática antes do backend subir. Detalhe em §12.
+- **Golden set de roteamento** — script de avaliação manual contra o Gemini real. Detalhe em §5.2.
+- **README profissional** — raiz reescrita + README próprio por workspace (`mcp-server` ganhou o primeiro).
 
 Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um projeto de portfólio honesto e funcional.
 
+**Dívidas novas, deixadas conscientemente fora do escopo desta fase** (não implementadas, só documentadas — são o "próximo passo" honesto do projeto):
+- **Deploy real na nuvem** (ex.: Vercel para o frontend + Railway/Render para backend+db) — inclui lidar com cookie cross-domain (`sameSite:'none'` + `secure`, diferente do `sameSite:'lax'` que basta hoje porque frontend e backend são same-site em `localhost`).
+- **`BedrockLlmProvider`** (ou outro provedor além do Gemini) — a interface `LLMProvider` já é o ponto de extensão pensado para isso desde a Fase 2.
+- **Múltiplas sessões de refresh token** (tabela `RefreshToken` em vez de um hash único em `User`) — permitiria login simultâneo em vários dispositivos sem derrubar a sessão anterior.
+- **Throttler distribuído** — o `@nestjs/throttler` atual guarda contadores em memória do próprio processo; com múltiplas réplicas do backend atrás de um load balancer, precisaria de um storage compartilhado (Redis).
+- **IP real do cliente atrás de proxy** — o rate limiting por IP confia em `req.ip` direto; atrás de um reverse proxy/load balancer real, precisaria respeitar `X-Forwarded-For` com uma lista de proxies confiáveis.
+- **Reverse proxy/TLS no `docker-compose.prod.yml`** — hoje backend e frontend publicam porta direto no host; um deploy real precisa de um terminador TLS (nginx/Caddy/o próprio provedor) na frente.
+
 ---
 
-## 15. Como rodar (alvo)
+## 15. Como rodar
+
+**Desenvolvimento** (hot-reload, bind mount):
 
 ```bash
 git clone ... && cd empreendai
-cp .env.example .env          # LLM_API_KEY, DATABASE_URL, JWT_SECRET
-docker compose up -d          # postgres, backend, frontend, mcp-server
+cp .env.example .env          # GEMINI_API_KEY, JWT_SECRET, JWT_REFRESH_SECRET (diferentes!), POSTGRES_*
+docker compose up -d          # db, backend, mcp-server, frontend
 cd backend && npx prisma migrate dev && npm run seed
 # frontend em http://localhost:3000  ·  API em http://localhost:3333/api/v1
 ```
 
----
+**Produção (local)** — três imagens multi-stage, sem devDependencies nem código-fonte na imagem final, migration automática:
 
-_Próximo passo sugerido: gerar os arquivos da **Fase 0** (docker-compose, schema.prisma, seed, auth) prontos para você colar no WSL._
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Não inclui deploy real na nuvem nem terminação TLS — ver "Dívidas novas" ao fim da Fase 5, acima.
+
+Detalhes de teste (unitário, e2e, golden set) no [`README.md`](../README.md) da raiz.
