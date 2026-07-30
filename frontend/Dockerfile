@@ -41,6 +41,13 @@ RUN chown node:node /app
 USER node
 ENV NODE_ENV=production
 ENV PORT=3000
+# server.js faz `process.env.HOSTNAME || '0.0.0.0'` — mas o Docker sempre
+# injeta HOSTNAME=<id do container> automaticamente em todo container, o
+# que nunca deixa cair no default. Sem isto, o server bind só na interface
+# de bridge do container (resolvida a partir desse hostname), nunca em
+# 127.0.0.1 — funciona por fora via port publishing (NAT), mas quebra
+# qualquer healthcheck/chamada feita de DENTRO do próprio container.
+ENV HOSTNAME=0.0.0.0
 
 COPY --from=builder --chown=node:node /app/frontend/.next/standalone ./
 COPY --from=builder --chown=node:node /app/frontend/.next/static ./frontend/.next/static

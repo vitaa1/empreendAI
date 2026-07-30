@@ -64,6 +64,13 @@ services:
       PORT: 3333
     ports:
       - '3333:3333'
+    healthcheck:
+      # A raiz fica de fora do prefixo /api/v1 de propósito — ver
+      # configure-app.ts: "serve de health check simples para infra".
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3333/ || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 5
     depends_on:
       db:
         condition: service_healthy
@@ -104,8 +111,18 @@ services:
     restart: unless-stopped
     ports:
       - '3000:3000'
+    healthcheck:
+      # node:22-slim não tem wget nem curl (ver rationale no
+      # frontend/Dockerfile) — o próprio node faz a checagem HTTP.
+      test:
+        - CMD-SHELL
+        - "node -e \"require('http').get('http://127.0.0.1:3000/login',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""
+      interval: 5s
+      timeout: 5s
+      retries: 5
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   db-data-prod:
