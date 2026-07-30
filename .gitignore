@@ -15,6 +15,7 @@ build/
 *.tsbuildinfo
 coverage/
 next-env.d.ts
+*.log
 
 # Secrets
 .env
@@ -23,3 +24,5 @@ next-env.d.ts
 
 # Claude Code (config local)
 .claude/settings.local.json
+.claude/skills/
+skills-lock.json
