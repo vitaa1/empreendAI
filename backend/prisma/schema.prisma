@@ -8,12 +8,16 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(uuid())
-  email     String    @unique
-  password  String
-  name      String
-  business  Business?
-  createdAt DateTime  @default(now())
+  id               String    @id @default(uuid())
+  email            String    @unique
+  password         String
+  name             String
+  business         Business?
+  // Hash bcrypt do refresh token vigente (rotação por sessão única — ver
+  // ARCHITECTURE.md). Nulo = nenhum refresh ativo (nunca logou com refresh
+  // novo, ou fez logout, ou teve reuso detectado e foi invalidado).
+  refreshTokenHash String?
+  createdAt        DateTime  @default(now())
 }
 
 model Business {
