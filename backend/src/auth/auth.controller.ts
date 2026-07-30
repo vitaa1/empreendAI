@@ -58,6 +58,11 @@ export class AuthController {
     return { accessToken, user };
   }
 
+  // Único endpoint autenticado só pelo cookie (sem Bearer nem CSRF token
+  // dedicado). Isso só é seguro por ser POST: cookies sameSite:'lax' não
+  // acompanham requisições cross-site de método não-seguro (POST/PUT/etc),
+  // só navegação de topo (GET) — se esta rota algum dia virar GET, essa
+  // proteção deixa de existir e um CSRF token vira necessário.
   @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: seconds(60) } })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
