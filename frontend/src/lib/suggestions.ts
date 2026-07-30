@@ -1,4 +1,5 @@
-import { getApiUrl, getToken } from './auth';
+import { authFetch } from './auth-fetch';
+import { getApiUrl } from './auth';
 
 // Espelha o SuggestionDto do backend. O `prompt` vem pronto de lá: o clique
 // no card manda esse texto ao agente sem o cliente montar frase nenhuma —
@@ -11,13 +12,10 @@ export interface Suggestion {
 }
 
 export async function loadSuggestions(): Promise<Suggestion[]> {
-  const token = getToken();
   const url = `${getApiUrl()}/api/v1/suggestions`;
 
   try {
-    const response = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const response = await authFetch(url);
     if (!response.ok) {
       // Sugestão é enfeite: falha aqui não pode impedir o usuário de
       // conversar nem disparar redirecionamento — a sessão já é tratada no
