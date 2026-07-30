@@ -35,7 +35,9 @@ vi.mock('@/components/ChatConversation', () => ({
 }));
 
 const TOKEN_KEY = 'empreendai:accessToken';
-const CONVERSATION_KEY = 'empreendai:conversationId';
+const USER_ID_KEY = 'empreendai:userId';
+const USER_ID = 'user-1';
+const CONVERSATION_KEY = `empreendai:conversationId:${USER_ID}`;
 
 function mockHistoryResponse(status: number, body: unknown = []) {
   vi.stubGlobal(
@@ -54,6 +56,7 @@ describe('ChatPage (portão da conversa)', () => {
     vi.unstubAllGlobals();
     localStorage.clear();
     localStorage.setItem(TOKEN_KEY, 'token-fake');
+    localStorage.setItem(USER_ID_KEY, USER_ID);
   });
 
   it('manda para o login quando não há sessão', async () => {
@@ -112,8 +115,9 @@ describe('ChatPage (portão da conversa)', () => {
     expect(localStorage.getItem(CONVERSATION_KEY)).not.toBe(antiga);
   });
 
-  it('limpa a sessão e volta ao login quando o chat sinaliza expiração', async () => {
-    localStorage.setItem(CONVERSATION_KEY, '66666666-6666-4666-8666-666666666666');
+  it('limpa a sessão (mas não a conversa) e volta ao login quando o chat sinaliza expiração', async () => {
+    const conversaAtual = '66666666-6666-4666-8666-666666666666';
+    localStorage.setItem(CONVERSATION_KEY, conversaAtual);
     mockHistoryResponse(200);
     const user = userEvent.setup();
 
@@ -123,7 +127,10 @@ describe('ChatPage (portão da conversa)', () => {
     await user.click(screen.getByRole('button', { name: /forçar expiração/i }));
 
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(localStorage.getItem(CONVERSATION_KEY)).toBeNull();
+    // conversationId é escopado por usuário: relogar o mesmo usuário deve
+    // retomar esta conversa, não perder o lugar por causa da sessão ter
+    // expirado.
+    expect(localStorage.getItem(CONVERSATION_KEY)).toBe(conversaAtual);
     expect(replace).toHaveBeenCalledWith('/login');
   });
 });

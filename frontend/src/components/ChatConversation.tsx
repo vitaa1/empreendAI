@@ -5,9 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, isDataUIPart, isDynamicToolUIPart } from 'ai';
 import ReactMarkdown from 'react-markdown';
-import { getApiUrl, clearToken } from '@/lib/auth';
+import { getApiUrl, logout } from '@/lib/auth';
 import { authFetch } from '@/lib/auth-fetch';
-import { clearConversationId } from '@/lib/conversation';
 import { resolveChatError } from '@/lib/chat-error';
 import { loadSuggestions, type Suggestion } from '@/lib/suggestions';
 import { StampBadge } from '@/components/StampBadge';
@@ -95,11 +94,11 @@ export function ChatConversation({
     setInput('');
   }
 
-  function handleLogout() {
-    clearToken();
-    // Sem isso, o próximo usuário a logar neste navegador herdaria a
-    // conversa e receberia 403 em toda mensagem.
-    clearConversationId();
+  // conversationId não é limpo aqui de propósito: a chave já é por usuário
+  // (ver conversation.ts), então relogar o mesmo usuário retoma esta
+  // conversa — não há mais o risco de outro usuário herdá-la.
+  async function handleLogout() {
+    await logout();
     router.push('/login');
   }
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ChatUIMessage } from '@/lib/chat-message';
 import { clearToken, getToken } from '@/lib/auth';
-import { clearConversationId, getOrStartConversation, startConversation } from '@/lib/conversation';
+import { getOrStartConversation, startConversation } from '@/lib/conversation';
 import { loadConversationHistory } from '@/lib/history';
 import { ChatConversation } from '@/components/ChatConversation';
 
@@ -37,8 +37,9 @@ export default function ChatPage() {
       if (cancelled) return;
 
       if (outcome.action === 'login') {
+        // conversationId é escopado por usuário — não precisa limpar aqui:
+        // relogar o mesmo usuário retoma esta conversa de onde parou.
         clearToken();
-        clearConversationId();
         router.replace('/login');
         return;
       }
@@ -67,8 +68,9 @@ export default function ChatPage() {
   }
 
   function handleSessionExpired() {
+    // Mesmo motivo do outro caminho de 401: a chave é por usuário, então
+    // não há nada pra limpar aqui.
     clearToken();
-    clearConversationId();
     router.replace('/login');
   }
 
