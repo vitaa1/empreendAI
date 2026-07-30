@@ -82,7 +82,17 @@ services:
 
   frontend:
     build:
-      context: ./frontend
+      # Contexto na raiz (não mais ./frontend): o Dockerfile agora é
+      # multi-stage e o outputFileTracingRoot do Next aponta pra raiz do
+      # monorepo — precisa do package-lock.json e dos node_modules
+      # hoisted pelos workspaces, que só existem a partir daqui.
+      context: .
+      dockerfile: frontend/Dockerfile
+      # Dev precisa do estágio builder: é onde existe node_modules
+      # completo (com devDependencies) e o código-fonte pra rodar next
+      # dev com bind mount — o estágio final (runtime) só tem o output
+      # standalone, sem node_modules normal nenhum.
+      target: builder
     restart: unless-stopped
     user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
     environment:
@@ -101,8 +111,9 @@ services:
     ports:
       - '3000:3000'
     volumes:
-      - ./frontend:/app
+      - ./frontend:/app/frontend
       - /app/node_modules
+      - /app/frontend/node_modules
     depends_on:
       - backend
     command: npm run dev
