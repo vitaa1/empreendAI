@@ -8,12 +8,14 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
 const SALT_ROUNDS = 10;
+const ACCESS_TOKEN_TYPE = 'access';
+const REFRESH_TOKEN_TYPE = 'refresh';
 
 // bcrypt existe para desacelerar força bruta em segredos de BAIXA entropia
 // (senhas memorizáveis por humano) — e por isso trunca a entrada em 72
@@ -30,6 +32,16 @@ const SALT_ROUNDS = 10;
 function hashRefreshToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
+
+// Comparação em tempo constante: dois hashes SHA-256 têm sempre o mesmo
+// tamanho (64 hex), então o guard de tamanho abaixo nunca vaza informação
+// por timing na prática — é só defesa contra um valor corrompido no banco.
+function hashesMatch(a: string, b: string): boolean {
+  const bufferA = Buffer.from(a);
+  const bufferB = Buffer.from(b);
+  if (bufferA.length !== bufferB.length) return false;
+  return timingSafeEqual(bufferA, bufferB);
+}
 // Mensagem única para todo motivo de refresh inválido (JWT malformado,
 // secret errado, tipo errado, sessão ausente, reuso detectado) — o cliente
 // não precisa (nem deve) distinguir a causa, só sabe que precisa logar de novo.
@@ -44,7 +56,8 @@ interface RefreshTokenPayload {
   sub: string;
   email: string;
   businessId: string;
-  type: 'refresh';
+  type: typeof REFRESH_TOKEN_TYPE;
+  jti: string;
 }
 
 export interface SafeUser {
@@ -138,7 +151,7 @@ export class AuthService {
     } catch {
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
-    if (payload.type !== 'refresh') {
+    if (payload.type !== REFRESH_TOKEN_TYPE) {
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
 
@@ -150,8 +163,8 @@ export class AuthService {
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
 
-    const matches = hashRefreshToken(refreshToken) === user.refreshTokenHash;
-    if (!matches) {
+    const currentHash = hashRefreshToken(refreshToken);
+    if (!hashesMatch(currentHash, user.refreshTokenHash)) {
       await this.prisma.user.update({
         where: { id: user.id },
         data: { refreshTokenHash: null },
@@ -163,7 +176,18 @@ export class AuthService {
     }
 
     const tokens = this.buildTokens(user.id, user.email, user.business.id);
-    await this.persistRefreshToken(user.id, tokens.refreshToken);
+    // Escrita condicionada ao hash lido acima (não um update incondicional):
+    // fecha a corrida entre duas requisições concorrentes apresentando o
+    // MESMO refresh token válido. Se outra já rotacionou entre a leitura e
+    // esta escrita, affected é 0 — só esta requisição perde (a sessão da
+    // vencedora continua válida, sem ser derrubada por engano).
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: user.id, refreshTokenHash: currentHash },
+      data: { refreshTokenHash: hashRefreshToken(tokens.refreshToken) },
+    });
+    if (count === 0) {
+      throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
+    }
     return tokens;
   }
 
@@ -192,15 +216,20 @@ export class AuthService {
   ): AuthTokens {
     const payload = { sub: userId, email, businessId };
     return {
-      accessToken: this.jwtService.sign(payload, {
-        expiresIn: this.configService.get<string>('JWT_EXPIRES_IN', '15m'),
-      }),
+      // type:'access' — mesma defesa em profundidade do lado do refresh
+      // (JwtStrategy rejeita qualquer coisa que não seja 'access'): mesmo
+      // que JWT_SECRET e JWT_REFRESH_SECRET algum dia coincidam por erro de
+      // configuração, um refresh token não passa a autenticar como access.
+      accessToken: this.jwtService.sign(
+        { ...payload, type: ACCESS_TOKEN_TYPE },
+        { expiresIn: this.configService.get<string>('JWT_EXPIRES_IN', '15m') },
+      ),
       // jti garante que dois refresh tokens nunca colidam, mesmo emitidos
       // no mesmo segundo (iat tem granularidade de segundo) — sem isso, uma
       // rotação disparada logo após o login poderia gerar bytes idênticos
       // ao token anterior, tornando "antigo" e "novo" indistinguíveis.
       refreshToken: this.jwtService.sign(
-        { ...payload, type: 'refresh', jti: randomUUID() },
+        { ...payload, type: REFRESH_TOKEN_TYPE, jti: randomUUID() },
         {
           secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
           expiresIn: this.configService.get<string>(

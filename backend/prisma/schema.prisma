@@ -13,9 +13,13 @@ model User {
   password         String
   name             String
   business         Business?
-  // Hash bcrypt do refresh token vigente (rotação por sessão única — ver
-  // ARCHITECTURE.md). Nulo = nenhum refresh ativo (nunca logou com refresh
-  // novo, ou fez logout, ou teve reuso detectado e foi invalidado).
+  // Hash SHA-256 do refresh token vigente (rotação por sessão única — ver
+  // ARCHITECTURE.md). NÃO usar bcrypt aqui: trunca em 72 bytes e faria
+  // qualquer refresh token do mesmo usuário bater com o hash de qualquer
+  // outro (sub/email/businessId são idênticos e cabem nesse limite) —
+  // achado e corrigido em auth.service.ts. Nulo = nenhum refresh ativo
+  // (nunca logou com refresh novo, ou fez logout, ou teve reuso detectado
+  // e foi invalidado).
   refreshTokenHash String?
   createdAt        DateTime  @default(now())
 }

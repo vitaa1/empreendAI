@@ -21,7 +21,12 @@ const REFRESH_SECRET = 'test-refresh-secret';
 describe('AuthService', () => {
   let authService: AuthService;
   let prisma: {
-    user: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+    user: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      updateMany: jest.Mock;
+    };
   };
   let jwtService: JwtService;
 
@@ -31,6 +36,7 @@ describe('AuthService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
 
@@ -259,6 +265,17 @@ describe('AuthService', () => {
           return Promise.resolve(stored);
         },
       );
+      prisma.user.updateMany.mockImplementation(
+        ({
+          data,
+        }: {
+          where: { refreshTokenHash: string };
+          data: { refreshTokenHash: string };
+        }) => {
+          stored.refreshTokenHash = data.refreshTokenHash;
+          return Promise.resolve({ count: 1 });
+        },
+      );
       const tokens = await authService.login({
         email: 'demo@empreendai.com',
         password: 'senha12345',
@@ -322,10 +339,9 @@ describe('AuthService', () => {
       const { tokens, stored } = await loginAndGetTokens();
       // Simula que este refresh já foi rotacionado por outra requisição:
       // o hash salvo agora é de OUTRO token, não mais do que está em mãos.
-      const outroHash = await bcrypt.hash('outro-refresh-token', 10);
       prisma.user.findUnique.mockResolvedValue({
         ...stored,
-        refreshTokenHash: outroHash,
+        refreshTokenHash: sha256('outro-refresh-token'),
       });
       prisma.user.update.mockResolvedValue({});
 
@@ -337,6 +353,41 @@ describe('AuthService', () => {
         where: { id: 'user-1' },
         data: { refreshTokenHash: null },
       });
+    });
+
+    it('lança UnauthorizedException quando o token tem o secret certo mas o type errado', async () => {
+      const { stored } = await loginAndGetTokens();
+      prisma.user.findUnique.mockResolvedValue(stored);
+      // Assinado com JWT_REFRESH_SECRET (correto), mas sem a claim
+      // type:'refresh' — exercita especificamente o guard de tipo, não o
+      // de assinatura (que é o que o teste de "secret de access" cobre).
+      const wrongTypeToken = jwtService.sign(
+        { sub: 'user-1', email: 'demo@empreendai.com', businessId: 'biz-1' },
+        { secret: REFRESH_SECRET },
+      );
+
+      await expect(authService.refreshTokens(wrongTypeToken)).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejeita a rotação perdedora de uma corrida entre duas requisições concorrentes, sem derrubar a vencedora', async () => {
+      const { tokens, stored } = await loginAndGetTokens();
+      prisma.user.findUnique.mockResolvedValue(stored);
+      // Simula: entre a leitura do hash e esta escrita, outra requisição já
+      // rotacionou o MESMO token válido (updateMany não afeta linha nenhuma
+      // porque a condição where.refreshTokenHash não bate mais).
+      prisma.user.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        authService.refreshTokens(tokens.refreshToken),
+      ).rejects.toThrow(UnauthorizedException);
+
+      // Diferente do reuso de verdade: a corrida não pode invalidar a
+      // sessão (a requisição concorrente que venceu continua válida).
+      expect(prisma.user.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { refreshTokenHash: null } }),
+      );
     });
   });
 
