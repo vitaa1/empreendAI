@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConflictException,
@@ -6,12 +7,22 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+const ACCESS_SECRET = 'test-secret';
+const REFRESH_SECRET = 'test-refresh-secret';
+
 describe('AuthService', () => {
   let authService: AuthService;
-  let prisma: { user: { findUnique: jest.Mock; create: jest.Mock } };
+  let prisma: {
+    user: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+  };
   let jwtService: JwtService;
 
   beforeEach(async () => {
@@ -19,7 +30,22 @@ describe('AuthService', () => {
       user: {
         findUnique: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
+    };
+
+    const configValues: Record<string, string> = {
+      JWT_REFRESH_SECRET: REFRESH_SECRET,
+    };
+    const configService = {
+      get: jest.fn(
+        (key: string, fallback?: string) => configValues[key] ?? fallback,
+      ),
+      getOrThrow: jest.fn((key: string) => {
+        const value = configValues[key];
+        if (!value) throw new Error(`env ausente nos testes: ${key}`);
+        return value;
+      }),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -28,14 +54,28 @@ describe('AuthService', () => {
         { provide: PrismaService, useValue: prisma },
         {
           provide: JwtService,
-          useValue: new JwtService({ secret: 'test-secret' }),
+          useValue: new JwtService({ secret: ACCESS_SECRET }),
         },
+        { provide: ConfigService, useValue: configService },
       ],
     }).compile();
 
     authService = moduleRef.get(AuthService);
     jwtService = moduleRef.get(JwtService);
   });
+
+  function mockUserWithBusiness(
+    overrides: { refreshTokenHash?: string | null } = {},
+  ) {
+    return {
+      id: 'user-1',
+      email: 'demo@empreendai.com',
+      name: 'Demo',
+      password: 'irrelevante-aqui',
+      business: { id: 'biz-1', name: 'Loja da Demo' },
+      refreshTokenHash: overrides.refreshTokenHash ?? null,
+    };
+  }
 
   describe('register', () => {
     it('cria um usuário com senha hasheada quando o e-mail não existe', async () => {
@@ -92,6 +132,7 @@ describe('AuthService', () => {
         password: hashedPassword,
         business: { id: 'biz-1', name: 'Loja da Demo' },
       });
+      prisma.user.update.mockResolvedValue({});
 
       const tokens = await authService.login({
         email: 'demo@empreendai.com',
@@ -108,6 +149,57 @@ describe('AuthService', () => {
       };
       expect(decoded.sub).toBe('user-1');
       expect(decoded.businessId).toBe('biz-1');
+    });
+
+    it('persiste o hash do refresh token gerado, nunca o token cru', async () => {
+      const hashedPassword = await bcrypt.hash('senha12345', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        password: hashedPassword,
+        business: { id: 'biz-1', name: 'Loja da Demo' },
+      });
+      prisma.user.update.mockResolvedValue({});
+
+      const tokens = await authService.login({
+        email: 'demo@empreendai.com',
+        password: 'senha12345',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+      const updateArgs = prisma.user.update.mock.calls[0][0] as {
+        where: { id: string };
+        data: { refreshTokenHash: string };
+      };
+      expect(updateArgs.where).toEqual({ id: 'user-1' });
+      expect(updateArgs.data.refreshTokenHash).not.toBe(tokens.refreshToken);
+      expect(updateArgs.data.refreshTokenHash).toBe(
+        sha256(tokens.refreshToken),
+      );
+    });
+
+    it('assina o refresh token com um secret diferente do access token', async () => {
+      const hashedPassword = await bcrypt.hash('senha12345', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'demo@empreendai.com',
+        password: hashedPassword,
+        business: { id: 'biz-1', name: 'Loja da Demo' },
+      });
+      prisma.user.update.mockResolvedValue({});
+
+      const tokens = await authService.login({
+        email: 'demo@empreendai.com',
+        password: 'senha12345',
+      });
+
+      expect(() =>
+        jwtService.verify(tokens.refreshToken, { secret: ACCESS_SECRET }),
+      ).toThrow();
+      const payload = jwtService.verify<{ type: string }>(tokens.refreshToken, {
+        secret: REFRESH_SECRET,
+      });
+      expect(payload.type).toBe('refresh');
     });
 
     it('lança UnauthorizedException quando o usuário não existe', async () => {
@@ -150,6 +242,114 @@ describe('AuthService', () => {
           password: 'senha12345',
         }),
       ).rejects.toThrow(InternalServerErrorException);
+    });
+  });
+
+  describe('refreshTokens', () => {
+    async function loginAndGetTokens() {
+      const hashedPassword = await bcrypt.hash('senha12345', 10);
+      const stored = mockUserWithBusiness();
+      prisma.user.findUnique.mockResolvedValueOnce({
+        ...stored,
+        password: hashedPassword,
+      });
+      prisma.user.update.mockImplementation(
+        ({ data }: { data: { refreshTokenHash: string | null } }) => {
+          stored.refreshTokenHash = data.refreshTokenHash;
+          return Promise.resolve(stored);
+        },
+      );
+      const tokens = await authService.login({
+        email: 'demo@empreendai.com',
+        password: 'senha12345',
+      });
+      return { tokens, stored };
+    }
+
+    it('rotaciona o par de tokens quando o refresh token é válido', async () => {
+      const { tokens, stored } = await loginAndGetTokens();
+      prisma.user.findUnique.mockResolvedValue(stored);
+
+      const rotated = await authService.refreshTokens(tokens.refreshToken);
+
+      expect(rotated.accessToken).toEqual(expect.any(String));
+      expect(rotated.refreshToken).not.toBe(tokens.refreshToken);
+      expect(stored.refreshTokenHash).toBe(sha256(rotated.refreshToken));
+    });
+
+    it('invalida o token antigo depois de uma rotação (não reutilizável)', async () => {
+      const { tokens, stored } = await loginAndGetTokens();
+      prisma.user.findUnique.mockResolvedValue(stored);
+      await authService.refreshTokens(tokens.refreshToken);
+
+      // O hash salvo agora é o do token novo — reapresentar o antigo cai
+      // no mesmo caminho de reuso detectado.
+      prisma.user.findUnique.mockResolvedValue(stored);
+      await expect(
+        authService.refreshTokens(tokens.refreshToken),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('lança UnauthorizedException para um token inválido/malformado', async () => {
+      await expect(authService.refreshTokens('token-invalido')).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('lança UnauthorizedException quando o token foi assinado com o secret de access', async () => {
+      const accessSignedToken = jwtService.sign(
+        { sub: 'user-1', email: 'demo@empreendai.com', businessId: 'biz-1' },
+        { secret: ACCESS_SECRET },
+      );
+
+      await expect(
+        authService.refreshTokens(accessSignedToken),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('lança UnauthorizedException quando o usuário não tem sessão de refresh ativa', async () => {
+      const { tokens } = await loginAndGetTokens();
+      prisma.user.findUnique.mockResolvedValue(
+        mockUserWithBusiness({ refreshTokenHash: null }),
+      );
+
+      await expect(
+        authService.refreshTokens(tokens.refreshToken),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('detecta reuso (hash não bate), invalida a sessão e loga o evento', async () => {
+      const { tokens, stored } = await loginAndGetTokens();
+      // Simula que este refresh já foi rotacionado por outra requisição:
+      // o hash salvo agora é de OUTRO token, não mais do que está em mãos.
+      const outroHash = await bcrypt.hash('outro-refresh-token', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        ...stored,
+        refreshTokenHash: outroHash,
+      });
+      prisma.user.update.mockResolvedValue({});
+
+      await expect(
+        authService.refreshTokens(tokens.refreshToken),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { refreshTokenHash: null },
+      });
+    });
+  });
+
+  describe('logout', () => {
+    it('limpa o hash de refresh do usuário', async () => {
+      prisma.user.update.mockResolvedValue({});
+
+      await authService.logout('user-1');
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { refreshTokenHash: null },
+      });
     });
   });
 
