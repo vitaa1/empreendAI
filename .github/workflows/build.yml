@@ -96,5 +96,12 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: frontend
+          # Contexto na raiz (não mais frontend/): o Dockerfile agora faz
+          # build multi-stage com output:'standalone' e outputFileTracingRoot
+          # apontando pra raiz do monorepo — precisa enxergar o
+          # package-lock.json e os node_modules hoisted dos workspaces.
+          context: .
+          file: frontend/Dockerfile
           push: false
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://localhost:3333
