@@ -50,7 +50,15 @@ describe('LoginPage', () => {
     mockLoginResponse({
       ok: true,
       status: 200,
-      json: async () => ({ accessToken: 'token-novo' }),
+      json: async () => ({
+        accessToken: 'token-novo',
+        user: {
+          id: 'user-1',
+          email: 'dono@negocio.com',
+          name: 'Dono',
+          business: { id: 'biz-1', name: 'Loja' },
+        },
+      }),
     });
     render(<LoginPage />);
 
