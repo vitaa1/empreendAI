@@ -3,8 +3,10 @@ name: Build
 on:
   push:
     branches: [main]
+  # Sem filtro de branches aqui: PRs empilhadas da Fase 5 miram outra
+  # branch de feature, não main, e o pull_request usa o workflow lido da
+  # branch-base do PR — com o filtro, essas PRs nunca disparariam CI.
   pull_request:
-    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
