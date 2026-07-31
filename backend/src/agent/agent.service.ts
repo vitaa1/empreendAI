@@ -97,6 +97,34 @@ export class AgentService {
             route = chosen;
           },
           onTool: (event) => toolCalls.record(event),
+          // Log estruturado, mesmo formato das demais observações do
+          // agente (ver router.node.ts) — tokens vêm null quando o modelo
+          // não reporta usage_metadata (ex.: fakes de teste), o que é
+          // esperado, não um erro.
+          //
+          // "no" (info.node, de metadata.langgraph_node) é o nome do nó que
+          // fez a chamada — mas para os especialistas de domínio isso é
+          // sempre "agent" (o nó interno do subgrafo ReAct em
+          // specialist-graph.factory.ts; o LangGraph reseta essa chave a
+          // cada nível de subgrafo). Quem identifica o especialista é
+          // "rota", cruzada aqui da mesma variável `route` que o carimbo de
+          // rota já usa — o router sempre decide antes de qualquer chamada
+          // de especialista/general rodar, então route já está preenchida
+          // quando este handler dispara.
+          onLlmCall: (info) => {
+            this.logger.log(
+              JSON.stringify({
+                evento: 'llm_call',
+                no: info.node,
+                rota: route,
+                conversationId,
+                modelo: info.model,
+                latenciaMs: info.latencyMs,
+                tokensEntrada: info.inputTokens,
+                tokensSaida: info.outputTokens,
+              }),
+            );
+          },
         }),
       ),
     );

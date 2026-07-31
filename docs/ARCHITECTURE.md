@@ -383,7 +383,12 @@ JWT (access curto + refresh). Guard do NestJS injeta `businessId` no contexto �
 
 ## 11. Observabilidade
 
-Cada turno do agente registra: modelo, tokens (in/out), custo estimado, tools chamadas + args, latência, erro. Guardar no `Message.toolCalls` (Json) e/ou em log estruturado. Isso alimenta o diferencial de **"explicação das decisões"** (mostrar na UI qual tool foi usada e por quê).
+**Entregue na Fase 5** (`agent/graph/graph-tap.ts` + `agent.service.ts`): cada chamada de LLM do especialista/geral gera um log estruturado `{evento:'llm_call', no, rota, conversationId, modelo, latenciaMs, tokensEntrada, tokensSaida}` — pareado por `run_id` a partir de `on_chat_model_start`/`on_chat_model_end` do `streamEvents`. Tools (nome, args, resultado, latência) continuam persistidas em `Message.toolCalls` (Fase 3) e alimentam os carimbos da UI — o diferencial de "explicação das decisões" já estava coberto antes desta fase.
+
+**Limitações conhecidas, documentadas na revisão da Fase 5:**
+- `no` vem de `metadata.langgraph_node`, que o LangGraph reseta a cada nível de subgrafo — para os especialistas de domínio (finance/sales/analyst) isso é **sempre** `"agent"` (o nó interno do loop ReAct), nunca o nome da rota. É por isso que o log também carrega `rota`, cruzada da mesma variável que o carimbo de rota usa — o router sempre decide antes de qualquer chamada de especialista, então ela nunca é nula nesse ponto.
+- A chamada de LLM do **router** nunca aparece como `llm_call`: ela é excluída do `streamEvents` via `excludeTags` (necessário para não duplicar a resposta do especialista no chat — ver §5.2), e essa exclusão filtra também `on_chat_model_start/end`, não só os chunks de streaming. `router.node.ts` loga sua própria latência, mas não tokens. Consequência: o consumo total de tokens de um turno é subestimado em exatamente essa chamada. Capturar isso exigiria ler o `AIMessage` bruto por trás do `withStructuredOutput` (hoje só o objeto já parseado é usado) — avaliado e adiado por custar uma mudança maior de tipo em `router.node.ts` para um ganho ainda não priorizado.
+- Custo estimado em R$/USD não é calculado — só tokens brutos. Calcular custo exigiria uma tabela de preço por modelo, hoje fora de escopo.
 
 ---
 
@@ -415,6 +420,16 @@ empreendai/
 ```
 
 Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado com propósito, variáveis e exemplos.
+
+**Armadilha do npm workspaces com o hoisting do NestJS.** `@nestjs/core` carrega o adapter HTTP com um `require('@nestjs/platform-express')` cru, resolvido a partir da própria localização do arquivo do `@nestjs/core` — não do cwd do processo. Isso é inofensivo enquanto `core` e `platform-express` ficam no mesmo `node_modules` (hoisted juntos ou aninhados juntos em `backend/node_modules`). Adicionar `@nestjs/throttler` na Fase 5 (que tem `@nestjs/core` como peerDependency) fez o npm hoistear `@nestjs/core` para a raiz do monorepo, mas `@nestjs/platform-express` — usado só pelo backend — continuou aninhado em `backend/node_modules`: o `require` interno do core parou de achá-lo, e a aplicação morria ao subir com `No driver (HTTP) has been selected`.
+
+**Por que isso não aparece nos testes:** Jest tem resolução de módulo própria (mais tolerante a hoisting inconsistente) e passa por cima do bug — só `node dist/main.js` puro (exatamente como o Dockerfile roda em produção) expõe o problema. Verificado batendo de frente: os 325 unitários e 56 e2e continuavam verdes com o container quebrado.
+
+**Correção:** `@nestjs/platform-express` fixado também no `package.json` da raiz (mesma versão do `backend/package.json`), forçando o npm a hoisteá-lo para o mesmo nível de `@nestjs/core`. Isso não é elegante — é um contorno de uma particularidade de resolução do Node em monorepos — mas é o mínimo necessário sem reescrever a estratégia de workspaces do projeto. Qualquer novo pacote de infraestrutura do NestJS com peerDependency em `@nestjs/core` (ex.: `@nestjs/schedule`, `@nestjs/bull`) pode reabrir o mesmo problema; o sintoma é sempre "funciona no `npm test`, quebra no container".
+
+**Armadilha do `deleteOutDir` com o cache incremental do TypeScript.** `nest-cli.json` tem `deleteOutDir: true`, que apaga `backend/dist/` toda vez que `nest start --watch` inicia. Isso por si só é inofensivo — o problema é que a limpeza **não inclui** `tsconfig.build.tsbuildinfo`, o cache de build incremental do `tsc` (`incremental: true` no `tsconfig.json`). Na sequência, o compilador em modo watch lê esse cache, constata que nenhum arquivo-fonte mudou desde o último build registrado nele, e **não reemite nada** — mesmo com `dist/` recém-esvaziado por baixo. O sintoma é sempre o mesmo: o terminal mostra `Found 0 errors`, e logo depois `node` falha com `Cannot find module '.../dist/main'`. Diagnosticado batendo de frente em 30/07/2026: rodar `tsc -p tsconfig.build.json` manualmente com o `.tsbuildinfo` presente e `dist/` vazio reproduzia o bug de forma 100% determinística (zero arquivos emitidos, exit code 0); apagando `.tsbuildinfo` antes, o mesmo comando emitia os 286 arquivos esperados.
+
+**Correção:** `incremental: false` em `backend/tsconfig.build.json`. O ganho de velocidade do incremental não compensa correr esse risco toda vez que o watcher reinicia — o projeto é pequeno o bastante para que um build completo a cada início seja imperceptível.
 
 ---
 

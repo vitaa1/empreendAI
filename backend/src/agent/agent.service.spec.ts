@@ -249,6 +249,92 @@ describe('AgentService', () => {
     });
   });
 
+  describe('observabilidade de chamadas de LLM', () => {
+    const graphEventsOf = (events: unknown[]) => {
+      graphStreamEvents.mockImplementation(async function* () {
+        for (const event of events) yield event;
+      });
+    };
+
+    const drainThenEmit = (chunks: unknown[]) =>
+      toUIMessageStream.mockImplementation(
+        (events: AsyncIterable<unknown>) =>
+          new ReadableStream({
+            async start(controller) {
+              for await (const event of events) {
+                void event;
+              }
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          }),
+      );
+
+    // Achado da revisão: metadata.langgraph_node SEMPRE vem "agent" para os
+    // especialistas de domínio — é o nome do nó interno do subgrafo ReAct
+    // (specialist-graph.factory.ts), não a rota. O LangGraph reseta essa
+    // chave a cada nível de subgrafo (merge raso de config), então "finance"
+    // como fixture aqui seria um cenário que nunca acontece de verdade.
+    it('loga nó, modelo, latência, tokens, rota e conversa de cada chamada de LLM', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      graphEventsOf([
+        {
+          event: 'on_chain_end',
+          name: 'router',
+          data: { output: { route: AgentRoute.FINANCE } },
+        },
+        {
+          event: 'on_chat_model_start',
+          run_id: 'run-1',
+          metadata: {
+            langgraph_node: 'agent',
+            ls_model_name: 'gemini-flash-latest',
+          },
+        },
+        {
+          event: 'on_chat_model_end',
+          run_id: 'run-1',
+          data: {
+            output: {
+              usage_metadata: { input_tokens: 120, output_tokens: 40 },
+            },
+          },
+        },
+      ]);
+      drainThenEmit([
+        { type: 'text-start', id: 'run-1' },
+        { type: 'text-delta', id: 'run-1', delta: 'ok' },
+        { type: 'text-end', id: 'run-1' },
+      ]);
+
+      const service = buildService();
+      const result = await service.streamChat('biz-1', 'conv-1', [
+        buildUserMessage('quanto vendi esse mês?'),
+      ]);
+      await readAllChunks(result);
+
+      const call = logSpy.mock.calls.find((args) =>
+        String(args[0]).includes('llm_call'),
+      );
+      expect(call).toBeDefined();
+      const parsed = JSON.parse(call![0] as string) as Record<string, unknown>;
+      // "no" continua "agent" (é o nome real do nó) — quem identifica o
+      // especialista é "rota", cruzada da mesma variável que o carimbo de
+      // rota já usa (route só fica disponível depois que o router decide,
+      // e isso sempre acontece antes de qualquer chamada de especialista).
+      expect(parsed).toEqual({
+        evento: 'llm_call',
+        no: 'agent',
+        rota: AgentRoute.FINANCE,
+        conversationId: 'conv-1',
+        modelo: 'gemini-flash-latest',
+        latenciaMs: expect.any(Number),
+        tokensEntrada: 120,
+        tokensSaida: 40,
+      });
+    });
+  });
+
   it('acumula o texto do stream e persiste a resposta do assistente só depois que o stream termina', async () => {
     const service = buildService();
     const messages = [buildUserMessage('oi')];

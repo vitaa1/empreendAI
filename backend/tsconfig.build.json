@@ -1,7 +1,14 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./src"
+    "rootDir": "./src",
+    // nest-cli.json tem deleteOutDir:true, que apaga dist/ a cada início do
+    // watch — mas não apaga o .tsbuildinfo. Com incremental ligado, o tsc
+    // olha o cache, vê as fontes inalteradas e não reemite nada, deixando
+    // dist/ vazio mesmo relatando "0 errors" (bug reproduzido e diagnosticado
+    // em 30/07/2026: dist só tinha main.js quando o build era o primeiro
+    // depois de apagar manualmente dist + .tsbuildinfo juntos).
+    "incremental": false
   },
   "exclude": ["node_modules", "test", "dist", "prisma", "scripts", "**/*spec.ts"]
 }
