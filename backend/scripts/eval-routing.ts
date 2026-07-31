@@ -14,10 +14,13 @@ import {
 } from '../src/agent/eval/compute-accuracy';
 import { ROUTING_GOLDEN_SET } from './routing-golden-set';
 
-// Espaça as chamadas — não por causa da cota diária (15 chamadas não
-// chegam perto do limite em dia normal), mas para não estourar rate limit
-// por segundo da API em execução sequencial rápida.
-const DELAY_BETWEEN_CALLS_MS = 1000;
+// Espaça as chamadas para respeitar o limite real observado do tier
+// gratuito: 5 requisições/minuto por modelo
+// (GenerateRequestsPerMinutePerProjectPerModel-FreeTier), não uma cota
+// diária como se assumia antes. 1s de intervalo estourava o limite na 6ª
+// chamada e derrubava o resto do golden set em fallback (medido em
+// 31/07/2026). 15s mantém a taxa efetiva abaixo de 5/min com folga.
+const DELAY_BETWEEN_CALLS_MS = 15000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

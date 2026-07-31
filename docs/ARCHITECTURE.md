@@ -262,9 +262,11 @@ As razões honestas são duas, e uma delas é de portfólio:
 1. **Demonstrar orquestração multiagente** — é um objetivo declarado do projeto (`CLAUDE.md`: "demonstrar Engenharia de IA em nível profissional"), e router + especialistas é o padrão que se espera ver. Motivo legítimo, desde que dito como é: a arquitetura veio antes da necessidade medida.
 2. **Separação real de responsabilidades** — cada especialista carrega só as tools e as instruções do seu domínio (ex.: a regra de resolver nome→id antes de registrar venda só interessa ao Comercial), e **roteamento visível** é um entregável de explicabilidade, um nível acima dos carimbos de tool.
 
-**Entregue na Fase 5:** um golden set de 15 perguntas com a rota esperada (`backend/scripts/routing-golden-set.ts`, 3–4 por rota, incluindo os casos-armadilha do próprio `router_prompt.md` — MEI/DAS em `FINANCE`, simulação em `ANALYST`), medido contra o Gemini real via `npm run eval:routing` (fora do CI, o resultado flutua entre execuções). Acurácia registrada: <!-- PENDENTE: rodar de novo com a cota diária do Gemini cheia. -->.
+**Entregue na Fase 5:** um golden set de 15 perguntas com a rota esperada (`backend/scripts/routing-golden-set.ts`, 3–4 por rota, incluindo os casos-armadilha do próprio `router_prompt.md` — MEI/DAS em `FINANCE`, simulação em `ANALYST`), medido contra o Gemini real via `npm run eval:routing` (fora do CI, o resultado flutua entre execuções). **Acurácia registrada (31/07/2026, `gemini-3.6-flash`): 10/10 (100%)** — `FINANCE` 4/4, `SALES` 4/4, `ANALYST` 1/1, `GENERAL` 1/1 — sobre as chamadas que o modelo respondeu de verdade; os outros 5 dos 15 casos do golden set (majoritariamente `ANALYST`/`GENERAL`) caíram em fallback por cota diária esgotada durante a execução (ver achado abaixo) e ficam sem medição nesta rodada, excluídos da conta em vez de contados como decisão do modelo.
 
 **Achado durante a primeira execução (30/07/2026):** a cota diária do Gemini estourou no meio do golden set, e a partir da 5ª pergunta toda chamada caiu num fallback silencioso — `createRouterNode` (o nó usado pelo grafo real) absorve **qualquer** erro da chamada ao LLM e devolve `ANALYST` sem distinguir isso no valor de retorno, só num log. O script de avaliação original não tinha como perceber a diferença entre "o modelo escolheu ANALYST" e "a chamada falhou e caiu em ANALYST", e teria misturado os dois na métrica de acurácia sem nenhum aviso. Corrigido extraindo o núcleo da decisão para `createRouteDecider` (expõe `route` **e** `fallback`; `createRouterNode` vira um wrapper fino que descarta `fallback` antes de devolver ao grafo, mantendo seu contrato exato) — `eval-routing.ts` agora exclui casos de fallback da acurácia e lista quantos ocorreram, em vez de contá-los como decisão real do modelo.
+
+**Segunda tentativa (31/07/2026):** o limite realmente violado na primeira execução não era diário — o erro trazia `GenerateRequestsPerMinutePerProjectPerModel-FreeTier` (5 requisições/minuto por modelo), e o script original só espaçava as chamadas em 1s. Corrigido aumentando `DELAY_BETWEEN_CALLS_MS` para 15s em `eval-routing.ts`. A re-execução não bateu mais no limite por minuto, mas esgotou o limite diário de verdade (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, 20/dia), já consumido por testes manuais feitos no mesmo dia — daí os 5 casos sem medição. Os dois limites (5/min e 20/dia) coexistem no tier gratuito; o de 20/dia é o gargalo prático para rodar o golden set completo.
 
 **Router** (`agent/graph/router.node.ts`): uma chamada de LLM com `withStructuredOutput` sobre um enum Zod — não heurística de palavra-chave, que quebraria em follow-up como "e o mês passado?". Lê as **últimas 4 mensagens** (≈2 turnos) justamente para o follow-up herdar o assunto. Custo: **+1 chamada de LLM por turno**, sem streaming e com prompt curto; zero query nova ao banco. A latência não foi medida — o `router.node.ts` loga `latenciaMs` por decisão em log estruturado, então dá para medir em qualquer execução real em vez de estimar aqui.
 
@@ -292,28 +294,28 @@ Contrato de cada tool: **nome · descrição (o LLM lê isto) · schema de parâ
 
 Conjunto MVP:
 
-| Tool                   | Parâmetros                     | Retorno                             |
-| ---------------------- | ------------------------------ | ----------------------------------- |
-| `consultarVendas`      | período, filtros               | lista + total                       |
-| `consultarProdutos`    | filtro, estoqueMínimo?         | produtos                            |
-| `consultarClientes`    | filtro                         | clientes                            |
-| `consultarIndicadores` | mês                            | faturamento, despesa, lucro, margem |
-| `registrarVenda`       | itens[], clienteId?, pagamento | venda criada (baixa estoque)        |
-| `registrarDespesa`     | descrição, valor, categoria    | despesa                             |
-| `registrarReceita`     | descrição, valor               | receita                             |
-| `calcularMeta`         | metaFaturamento                | quanto falta / projeção             |
+| Tool                   | Parâmetros                                 | Retorno                                                       |
+| ---------------------- | ------------------------------------------ | ------------------------------------------------------------- |
+| `consultarVendas`      | período, filtros                           | lista + total                                                 |
+| `consultarProdutos`    | filtro, estoqueMínimo?                     | produtos                                                      |
+| `consultarClientes`    | filtro                                     | clientes                                                      |
+| `consultarIndicadores` | mês                                        | faturamento, despesa, lucro, margem                           |
+| `registrarVenda`       | itens[], clienteId?, pagamento             | venda criada (baixa estoque)                                  |
+| `registrarDespesa`     | descrição, valor, categoria                | despesa                                                       |
+| `registrarReceita`     | descrição, valor                           | receita                                                       |
+| `calcularMeta`         | metaFaturamento                            | quanto falta / projeção                                       |
 | `simularCenario`       | mês, variação de preço e/ou de despesa (%) | faturamento/despesa/lucro/margem base vs. projetado, premissa |
 
 `[Fase 2+]` `cadastrarProduto`, `gerarRelatorio`, `calcularMargem` (pode ser derivado de `consultarIndicadores`).
 
 **Alocação por especialista** (`[Fase 4]`, em `agent/tools/tools.provider.ts`):
 
-| Rota | Tools |
-| --- | --- |
-| `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `buscarConhecimento` |
-| `SALES` | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj` |
+| Rota      | Tools                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `buscarConhecimento`                   |
+| `SALES`   | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj`         |
 | `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento`, `simularCenario` |
-| `GENERAL` | — |
+| `GENERAL` | —                                                                                                                      |
 
 Nomes repetidos entre rotas são intencionais onde o domínio se sobrepõe: exclusividade artificial deixaria o Analista sem como analisar. `buscarConhecimento` fica no Financeiro porque o corpus é todo de gestão financeira (MEI, DAS, limites, fluxo de caixa, precificação) — e o prompt do router manda esse tipo de pergunta para lá, senão o critério de aceite da Fase 3 regrediria para `GENERAL`.
 
@@ -388,6 +390,7 @@ JWT (access curto + refresh). Guard do NestJS injeta `businessId` no contexto �
 **Entregue na Fase 5** (`agent/graph/graph-tap.ts` + `agent.service.ts`): cada chamada de LLM do especialista/geral gera um log estruturado `{evento:'llm_call', no, rota, conversationId, modelo, latenciaMs, tokensEntrada, tokensSaida}` — pareado por `run_id` a partir de `on_chat_model_start`/`on_chat_model_end` do `streamEvents`. Tools (nome, args, resultado, latência) continuam persistidas em `Message.toolCalls` (Fase 3) e alimentam os carimbos da UI — o diferencial de "explicação das decisões" já estava coberto antes desta fase.
 
 **Limitações conhecidas, documentadas na revisão da Fase 5:**
+
 - `no` vem de `metadata.langgraph_node`, que o LangGraph reseta a cada nível de subgrafo — para os especialistas de domínio (finance/sales/analyst) isso é **sempre** `"agent"` (o nó interno do loop ReAct), nunca o nome da rota. É por isso que o log também carrega `rota`, cruzada da mesma variável que o carimbo de rota usa — o router sempre decide antes de qualquer chamada de especialista, então ela nunca é nula nesse ponto.
 - A chamada de LLM do **router** nunca aparece como `llm_call`: ela é excluída do `streamEvents` via `excludeTags` (necessário para não duplicar a resposta do especialista no chat — ver §5.2), e essa exclusão filtra também `on_chat_model_start/end`, não só os chunks de streaming. `router.node.ts` loga sua própria latência, mas não tokens. Consequência: o consumo total de tokens de um turno é subestimado em exatamente essa chamada. Capturar isso exigiria ler o `AIMessage` bruto por trás do `withStructuredOutput` (hoje só o objeto já parseado é usado) — avaliado e adiado por custar uma mudança maior de tipo em `router.node.ts` para um ganho ainda não priorizado.
 - Custo estimado em R$/USD não é calculado — só tokens brutos. Calcular custo exigiria uma tabela de preço por modelo, hoje fora de escopo.
@@ -435,13 +438,14 @@ Prompts em arquivos `.md` versionados (não hard-coded) — cada um documentado 
 
 **Sessão com refresh token rotativo (Fase 5).** Access token (15min) e refresh token (7d) são assinados com **secrets distintos** (`JWT_SECRET`/`JWT_REFRESH_SECRET`) e carregam um claim `type` (`'access'`/`'refresh'`) que o `JwtStrategy` e o `AuthService` verificam explicitamente — um token de um tipo nunca é aceito como o outro, nem mesmo se os dois secrets algum dia coincidissem por erro de configuração (`main.ts` falha o boot nesse caso). O refresh token só é aceito uma vez: `User.refreshTokenHash` guarda o hash do último emitido (sessão única, sem tabela de múltiplas sessões — dívida documentada, não lacuna esquecida), e cada `/auth/refresh` bem-sucedido o rotaciona. Hash não bater é tratado como **reuso** (token roubado ou já superado): invalida a sessão inteira e loga o evento — tanto o atacante quanto o dono legítimo caem pro login. A escrita da rotação é um `updateMany` condicionado ao hash lido (não um `update` incondicional), fechando a corrida entre duas requisições concorrentes com o mesmo token: a perdedora falha sem derrubar a sessão da vencedora.
 
-**Achado durante a implementação:** o hash do refresh foi inicialmente gerado com `bcrypt`, que **trunca a entrada em 72 bytes** — como `sub`/`email`/`businessId` (idênticos entre tokens do mesmo usuário) ficam todos dentro desse limite, `bcrypt.compare` aceitava qualquer refresh token do mesmo usuário como válido contra o hash de qualquer outro, anulando rotação e detecção de reuso por completo. Corrigido com **SHA-256** (comparado em tempo constante via `crypto.timingSafeEqual`): bcrypt existe para desacelerar força bruta em segredos de *baixa* entropia (senhas); um refresh token já é um segredo de *alta* entropia (assinado por HMAC), então um hash rápido que processa a string inteira é a ferramenta certa.
+**Achado durante a implementação:** o hash do refresh foi inicialmente gerado com `bcrypt`, que **trunca a entrada em 72 bytes** — como `sub`/`email`/`businessId` (idênticos entre tokens do mesmo usuário) ficam todos dentro desse limite, `bcrypt.compare` aceitava qualquer refresh token do mesmo usuário como válido contra o hash de qualquer outro, anulando rotação e detecção de reuso por completo. Corrigido com **SHA-256** (comparado em tempo constante via `crypto.timingSafeEqual`): bcrypt existe para desacelerar força bruta em segredos de _baixa_ entropia (senhas); um refresh token já é um segredo de _alta_ entropia (assinado por HMAC), então um hash rápido que processa a string inteira é a ferramenta certa.
 
 O refresh token nunca trafega no corpo das respostas — só num cookie `httpOnly`, `sameSite:'lax'`, `path:'/api/v1/auth'`. Isso restringe a superfície de CSRF a `/auth/refresh` (o único endpoint que autentica só pelo cookie; `/auth/logout` exige Bearer via `JwtAuthGuard`), e só é seguro **porque a rota é POST**: `sameSite:'lax'` não acompanha requisições cross-site de método não-seguro, só navegação de topo (GET) — virar GET reabriria a necessidade de um CSRF token dedicado, hoje ausente por essa garantia.
 
 **Docker de produção (Fase 5).** Os três Dockerfiles viraram multi-stage: um estágio `builder` compila com todas as dependências (inclusive as de build — TypeScript, `@nestjs/cli`, a CLI do `prisma`), e um estágio final de runtime instala só dependências de produção (`npm ci --omit=dev`) e copia apenas o já compilado (`dist/`, ou `.next/standalone` no frontend) — nada de código-fonte nem devDependencies na imagem que roda de verdade. `docker-compose.prod.yml` (separado do `docker-compose.yml` de dev, que continua com bind mount e hot-reload) não tem override de comando nem bind mount, e inclui um serviço one-shot `migrate` (`target: builder`, já que a CLI do prisma não existe no runtime) que roda `prisma migrate deploy` e precisa terminar com sucesso antes do backend subir (`depends_on` + `service_completed_successfully`).
 
 **Duas armadilhas reais encontradas e corrigidas:**
+
 - O frontend usa Tailwind v4, cujo binário nativo (`@tailwindcss/oxide`) tem uma variante por libc — o npm resolveu a variante glibc mesmo rodando dentro de uma imagem Alpine (musl), quebrando o build. Corrigido trocando a base do frontend de `node:22-alpine` para `node:22-slim` (Debian/glibc); backend e mcp-server continuam em Alpine, sem esse problema.
 - O `server.js` gerado pelo Next standalone faz `process.env.HOSTNAME || '0.0.0.0'`, mas o Docker injeta `HOSTNAME=<id do container>` automaticamente em **todo** container — o fallback nunca era alcançado, e o servidor bindava só na interface de bridge do container (resolvida a partir desse hostname), nunca em `127.0.0.1`. Funcionava por fora via port publishing (por isso passou despercebido em testes de fora do container), mas quebrava qualquer chamada feita de dentro do próprio container — como um healthcheck. Corrigido fixando `ENV HOSTNAME=0.0.0.0` na imagem.
 
@@ -491,6 +495,7 @@ Testes, rate limit, observabilidade, auth endurecida, Docker de produção, gold
 Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um projeto de portfólio honesto e funcional.
 
 **Dívidas novas, deixadas conscientemente fora do escopo desta fase** (não implementadas, só documentadas — são o "próximo passo" honesto do projeto):
+
 - **Deploy real na nuvem** (ex.: Vercel para o frontend + Railway/Render para backend+db) — inclui lidar com cookie cross-domain (`sameSite:'none'` + `secure`, diferente do `sameSite:'lax'` que basta hoje porque frontend e backend são same-site em `localhost`).
 - **`BedrockLlmProvider`** (ou outro provedor além do Gemini) — a interface `LLMProvider` já é o ponto de extensão pensado para isso desde a Fase 2.
 - **Múltiplas sessões de refresh token** (tabela `RefreshToken` em vez de um hash único em `User`) — permitiria login simultâneo em vários dispositivos sem derrubar a sessão anterior.
