@@ -40,8 +40,16 @@ describe('Auth (e2e)', () => {
       .send({ email: 'e2e@empreendai.com', password: 'senha12345' })
       .expect(200);
 
-    const loginBody = loginResponse.body as { accessToken: string };
+    const loginBody = loginResponse.body as {
+      accessToken: string;
+      refreshToken?: string;
+      user: { email: string };
+    };
     expect(loginBody.accessToken).toEqual(expect.any(String));
+    // O refresh token nunca vai no corpo — só no cookie httpOnly (coberto
+    // em auth-refresh.e2e-spec.ts).
+    expect(loginBody.refreshToken).toBeUndefined();
+    expect(loginBody.user.email).toBe('e2e@empreendai.com');
 
     const meResponse = await request(app.getHttpServer())
       .get('/api/v1/auth/me')

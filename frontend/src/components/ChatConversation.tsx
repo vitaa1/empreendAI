@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, isDataUIPart, isDynamicToolUIPart } from 'ai';
 import ReactMarkdown from 'react-markdown';
-import { getApiUrl, getToken, clearToken } from '@/lib/auth';
-import { clearConversationId } from '@/lib/conversation';
+import { getApiUrl, logout } from '@/lib/auth';
+import { authFetch } from '@/lib/auth-fetch';
 import { resolveChatError } from '@/lib/chat-error';
 import { loadSuggestions, type Suggestion } from '@/lib/suggestions';
 import { StampBadge } from '@/components/StampBadge';
@@ -58,10 +58,10 @@ export function ChatConversation({
     messages: initialMessages,
     transport: new DefaultChatTransport({
       api: `${getApiUrl()}/api/v1/agent/chat`,
-      headers: (): Record<string, string> => {
-        const token = getToken();
-        return token ? { Authorization: `Bearer ${token}` } : {};
-      },
+      // authFetch anexa o Bearer e renova o access token sozinho num 401
+      // antes de desistir — resolveChatError só vê 401 quando a sessão
+      // de verdade expirou (o cookie de refresh também já não vale mais).
+      fetch: authFetch,
     }),
     onError: (err) => {
       const action = resolveChatError(err);
@@ -94,11 +94,11 @@ export function ChatConversation({
     setInput('');
   }
 
-  function handleLogout() {
-    clearToken();
-    // Sem isso, o próximo usuário a logar neste navegador herdaria a
-    // conversa e receberia 403 em toda mensagem.
-    clearConversationId();
+  // conversationId não é limpo aqui de propósito: a chave já é por usuário
+  // (ver conversation.ts), então relogar o mesmo usuário retoma esta
+  // conversa — não há mais o risco de outro usuário herdá-la.
+  async function handleLogout() {
+    await logout();
     router.push('/login');
   }
 

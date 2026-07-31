@@ -15,6 +15,7 @@ describe('getCurrentUserFromContext', () => {
       sub: 'user-1',
       email: 'demo@empreendai.com',
       businessId: 'biz-1',
+      type: 'access',
     };
 
     const result = getCurrentUserFromContext(buildContext(payload));

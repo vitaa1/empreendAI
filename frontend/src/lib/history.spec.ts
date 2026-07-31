@@ -1,40 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { authFetch } from './auth-fetch';
 import { loadConversationHistory } from './history';
 
-const CONVERSATION_ID = '11111111-1111-4111-8111-111111111111';
+vi.mock('./auth-fetch', () => ({ authFetch: vi.fn() }));
 
-function mockFetch(response: Partial<Response> & { json?: () => unknown }) {
-  const fetchMock = vi.fn().mockResolvedValue(response);
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+const CONVERSATION_ID = '11111111-1111-4111-8111-111111111111';
+const mockedAuthFetch = vi.mocked(authFetch);
+
+function mockResponse(response: Partial<Response> & { json?: () => unknown }) {
+  mockedAuthFetch.mockResolvedValue(response as Response);
 }
 
 describe('loadConversationHistory', () => {
   beforeEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    localStorage.clear();
-    localStorage.setItem('empreendai:accessToken', 'token-fake');
+    vi.clearAllMocks();
   });
 
   it('devolve as mensagens quando a conversa existe', async () => {
     const messages = [{ id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'oi' }] }];
-    const fetchMock = mockFetch({
-      ok: true,
-      status: 200,
-      json: async () => messages,
-    });
+    mockResponse({ ok: true, status: 200, json: async () => messages });
 
     const result = await loadConversationHistory(CONVERSATION_ID);
 
     expect(result).toEqual({ action: 'loaded', messages });
-    const [url, options] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
-    expect(url).toContain(`/api/v1/agent/conversations/${CONVERSATION_ID}/messages`);
-    expect(options.headers.Authorization).toBe('Bearer token-fake');
+    expect(mockedAuthFetch).toHaveBeenCalledWith(
+      expect.stringContaining(`/api/v1/agent/conversations/${CONVERSATION_ID}/messages`),
+    );
   });
 
   it('trata 404 como conversa ainda não persistida (começa vazia)', async () => {
-    mockFetch({ ok: false, status: 404 });
+    mockResponse({ ok: false, status: 404 });
 
     await expect(loadConversationHistory(CONVERSATION_ID)).resolves.toEqual({
       action: 'empty',
@@ -45,15 +40,15 @@ describe('loadConversationHistory', () => {
     // Cenário real: usuário A conversa, faz logout, usuário B loga no mesmo
     // navegador. Sem isso, o id de A sobreviveria e TODA mensagem de B
     // falharia com 403, sem saída pela interface.
-    mockFetch({ ok: false, status: 403 });
+    mockResponse({ ok: false, status: 403 });
 
     await expect(loadConversationHistory(CONVERSATION_ID)).resolves.toEqual({
       action: 'reset',
     });
   });
 
-  it('trata 401 como sessão inválida', async () => {
-    mockFetch({ ok: false, status: 401 });
+  it('trata 401 como sessão inválida (authFetch já tentou renovar e não conseguiu)', async () => {
+    mockResponse({ ok: false, status: 401 });
 
     await expect(loadConversationHistory(CONVERSATION_ID)).resolves.toEqual({
       action: 'login',
@@ -63,7 +58,7 @@ describe('loadConversationHistory', () => {
   it('degrada para conversa vazia quando o backend falha', async () => {
     // Backend fora não pode travar a tela: o usuário ainda vê o chat, e a
     // primeira mensagem é que vai revelar o erro.
-    mockFetch({ ok: false, status: 500 });
+    mockResponse({ ok: false, status: 500 });
 
     await expect(loadConversationHistory(CONVERSATION_ID)).resolves.toEqual({
       action: 'empty',
@@ -71,7 +66,7 @@ describe('loadConversationHistory', () => {
   });
 
   it('degrada para conversa vazia quando a rede falha', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    mockedAuthFetch.mockRejectedValue(new Error('offline'));
 
     await expect(loadConversationHistory(CONVERSATION_ID)).resolves.toEqual({
       action: 'empty',

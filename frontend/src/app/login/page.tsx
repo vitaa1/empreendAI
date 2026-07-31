@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { getApiUrl, getToken, saveToken } from '@/lib/auth';
+import { getToken, login } from '@/lib/auth';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,30 +22,19 @@ export default function LoginPage() {
     setErro(null);
     setCarregando(true);
 
-    try {
-      const response = await fetch(`${getApiUrl()}/api/v1/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: senha }),
-      });
-
-      if (!response.ok) {
-        setErro(
-          response.status === 401
-            ? 'E-mail ou senha incorretos.'
-            : 'Não foi possível entrar. Tente novamente.',
-        );
-        return;
-      }
-
-      const data = (await response.json()) as { accessToken: string };
-      saveToken(data.accessToken);
-      router.push('/chat');
-    } catch {
-      setErro('Não foi possível conectar ao servidor.');
-    } finally {
+    const result = await login(email, senha);
+    if (!result.ok) {
+      const mensagens = {
+        invalid_credentials: 'E-mail ou senha incorretos.',
+        server_error: 'Não foi possível entrar. Tente novamente.',
+        network_error: 'Não foi possível conectar ao servidor.',
+      } as const;
+      setErro(mensagens[result.error]);
       setCarregando(false);
+      return;
     }
+
+    router.push('/chat');
   }
 
   return (

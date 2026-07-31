@@ -1,5 +1,6 @@
+import { authFetch } from './auth-fetch';
+import { getApiUrl } from './auth';
 import type { ChatUIMessage } from './chat-message';
-import { getApiUrl, getToken } from './auth';
 
 // Carregar histórico é responsabilidade própria (HTTP + tradução de status
 // em ação), separada de conversation.ts (identidade da conversa) e auth.ts
@@ -12,7 +13,6 @@ export type HistoryOutcome =
   | { action: 'login' };
 
 export async function loadConversationHistory(conversationId: string): Promise<HistoryOutcome> {
-  const token = getToken();
   // Fora do try de propósito: getApiUrl() lança quando a variável de
   // ambiente não foi configurada, e isso é erro de deploy — engolir no
   // catch abaixo viraria "conversa vazia" silenciosa em toda a aplicação.
@@ -20,9 +20,9 @@ export async function loadConversationHistory(conversationId: string): Promise<H
   const url = `${getApiUrl()}/api/v1/agent/conversations/${conversationId}/messages`;
 
   try {
-    const response = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    // authFetch já tenta renovar o access token uma vez antes de devolver
+    // 401 — se chegou 401 aqui, a sessão de verdade acabou.
+    const response = await authFetch(url);
 
     if (response.ok) {
       return {
