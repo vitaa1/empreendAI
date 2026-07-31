@@ -16,6 +16,29 @@ services:
       timeout: 5s
       retries: 5
 
+  # One-shot: prepara o banco antes do backend subir. Sem isto, um clone novo
+  # sobe com o banco vazio (nenhuma tabela) e toda request quebra — o compose
+  # de produção já tinha o equivalente, o de dev não.
+  # Nome diferente do serviço `migrate` de produção de propósito: lá só se
+  # aplica migration (nunca se popula banco de produção com dados fictícios),
+  # aqui a responsabilidade é "deixar o ambiente de dev usável", o que inclui
+  # o seed. O seed é idempotente — sai sem fazer nada se o usuário demo já
+  # existe —, então subir o compose repetidamente é seguro.
+  db-setup:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      # A CLI do prisma e o ts-node (que o `prisma db seed` usa) são
+      # devDependency: só existem no estágio builder.
+      target: builder
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    working_dir: /app/backend
+    command: sh -c "npx prisma migrate deploy && npm run seed"
+    depends_on:
+      db:
+        condition: service_healthy
+
   backend:
     build:
       # Contexto na raiz: o Dockerfile instala com o package-lock.json da
@@ -52,8 +75,11 @@ services:
       - /app/node_modules
       - /app/backend/node_modules
     depends_on:
-      db:
-        condition: service_healthy
+      # Espera o banco estar migrado e populado, não só de pé: subir o
+      # backend antes disso deixaria a aplicação respondendo com erro de
+      # tabela inexistente até alguém rodar a migration à mão.
+      db-setup:
+        condition: service_completed_successfully
       # service_started (não service_healthy): o chat degrada graciosamente
       # sem o MCP — a dependência é só conveniência de "subir tudo junto",
       # e um mcp-server quebrado não pode impedir o backend de subir.
