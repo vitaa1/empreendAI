@@ -54,22 +54,28 @@ Abra o `.env` e preencha:
 
 > `DATABASE_URL` já vem preenchida e aponta para `db` (o hostname do Postgres dentro da rede do Docker). Se você mudar `POSTGRES_USER`/`POSTGRES_PASSWORD`, ajuste-a também.
 
-**2. Suba tudo:**
+**2. Suba tudo — este é o único comando necessário:**
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-O primeiro `up` demora alguns minutos (build das imagens). A ordem é automática: o Postgres sobe, um serviço one-shot (`db-setup`) aplica as migrations e roda o seed, e só então backend e frontend iniciam.
+O primeiro `up` demora alguns minutos (build das quatro imagens). Depois disso a ordem é automática: o Postgres sobe e fica saudável, um serviço one-shot (`db-setup`) aplica as migrations e roda o seed, e só então backend e frontend iniciam.
 
-**3. Acesse `http://localhost:3000` e entre com o usuário criado pelo seed:**
+> **Por que `--build`?** Numa máquina limpa ele é opcional — sem imagem nenhuma, o `up` já constrói. Ele importa **depois de um `git pull`**: o Compose reaproveita a imagem existente e _não_ reconstrói sozinho quando o `Dockerfile` muda, e o container sobe com o código antigo. Usar `--build` sempre custa alguns segundos (o cache do Docker faz o resto) e elimina essa classe de problema.
+
+**3. Abra `http://localhost:3000`.**
+
+A página inicial explica o projeto e tem um botão **Entrar**, que leva ao login. Use o usuário criado pelo seed:
 
 ```
 e-mail:  demo@empreendai.com
 senha:   demo123456
 ```
 
-Esse usuário já vem com produtos e uma venda de exemplo, então o dashboard e o agente têm dado real para responder desde o primeiro login. Você também pode criar sua própria conta na tela de registro — ela começa vazia.
+Esse usuário já vem com produtos e uma venda de exemplo, então o agente tem dado real para responder desde a primeira pergunta — experimente `quanto vendi esse mês?`.
+
+> Não existe tela de cadastro: a criação de conta só é exposta pela API (`POST /api/v1/auth/register`). Para a demonstração, use o usuário do seed.
 
 **Pronto.** Frontend em `http://localhost:3000`, API em `http://localhost:3333/api/v1`. `backend` e `frontend` rodam com hot-reload (bind mount): editar o código recompila sozinho.
 
@@ -92,6 +98,21 @@ npm run ingest -w backend
 ```
 
 Sem esse passo, tudo o mais funciona — só a tool `buscarConhecimento` volta vazia.
+
+### Se algo não subir
+
+Os sintomas abaixo aparecem quando o repositório é atualizado sobre uma stack antiga — não são erro de configuração:
+
+| Sintoma no `docker compose logs`                             | Causa                                                                                                                                                    | Solução                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `sh: nest: not found` / `sh: next: not found` (exit 127)     | Os volumes anônimos de `node_modules` sobrevivem à recriação do container e continuam sobrepondo, com o conteúdo antigo, o `node_modules` da imagem nova | `docker compose down -v` e subir de novo |
+| `Cannot read package.json` / `ENOENT` em `/app/package.json` | Imagem antiga, construída antes de o Compose passar a exigir o estágio `builder`                                                                         | `docker compose up -d --build`           |
+
+O comando abaixo resolve os dois de uma vez. **Atenção:** `-v` apaga também o volume do Postgres, ou seja, os dados de desenvolvimento — o `db-setup` recria schema e seed na subida seguinte, mas o que você tiver cadastrado à mão se perde.
+
+```bash
+docker compose down -v && docker compose up -d --build
+```
 
 ### Produção (local)
 
