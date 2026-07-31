@@ -512,10 +512,14 @@ Cada fase entrega algo demonstrável. Se o tempo acabar na Fase 2, já existe um
 ```bash
 git clone ... && cd empreendai
 cp .env.example .env          # GEMINI_API_KEY, JWT_SECRET, JWT_REFRESH_SECRET (diferentes!), POSTGRES_*
-docker compose up -d          # db, backend, mcp-server, frontend
-cd backend && npx prisma migrate dev && npm run seed
+docker compose up -d          # db → db-setup (migrations + seed) → backend, mcp-server, frontend
 # frontend em http://localhost:3000  ·  API em http://localhost:3333/api/v1
+# login do seed: demo@empreendai.com / demo123456
 ```
+
+O serviço one-shot `db-setup` aplica as migrations e roda o seed antes de o backend subir (`service_completed_successfully`) — sem ele, um clone novo subia com o banco vazio e toda request que tocasse o banco quebrava. Tem nome distinto do `migrate` de produção de propósito: produção só aplica migration, nunca popula o banco com dado fictício.
+
+Rodar comandos do backend **no host** (testes e2e, `prisma`, `seed`, `ingest`, `eval:routing`) exige `cp backend/.env.example backend/.env`: o `.env` da raiz é lido pelo Compose e aponta o banco para o host `db`, que só resolve dentro da rede do Docker; o do backend aponta para `localhost:5432`.
 
 **Produção (local)** — três imagens multi-stage, sem devDependencies nem código-fonte na imagem final, migration automática:
 
