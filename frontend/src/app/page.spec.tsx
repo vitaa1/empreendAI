@@ -24,4 +24,16 @@ describe('HomePage', () => {
 
     expect(screen.getByText(/microempreendedores/i)).toBeInTheDocument();
   });
+
+  // As credenciais existem para serem digitadas: precisam vir rotuladas, não
+  // diluídas numa frase — quem chega não deve ter que descobrir qual valor é
+  // o e-mail e qual é a senha.
+  it('mostra as credenciais do seed rotuladas', () => {
+    render(<HomePage />);
+
+    expect(screen.getByText(/^e-mail$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^senha$/i)).toBeInTheDocument();
+    expect(screen.getByText('demo@empreendai.com')).toBeInTheDocument();
+    expect(screen.getByText('demo123456')).toBeInTheDocument();
+  });
 });

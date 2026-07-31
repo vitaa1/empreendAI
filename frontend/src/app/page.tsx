@@ -107,11 +107,31 @@ export default function HomePage() {
           >
             Entrar
           </Link>
-          <p className="text-center text-xs text-ink/55">
-            No ambiente de desenvolvimento, o seed cria{' '}
-            <code className="font-display">demo@empreendai.com</code> com a senha{' '}
-            <code className="font-display">demo123456</code>.
-          </p>
+          {/* As credenciais existem para serem digitadas: valor em contraste
+              total e rótulos no mesmo estilo dos campos do /login, para quem
+              chega reconhecer o que preencher na tela seguinte. */}
+          <div className="w-full max-w-xs rounded-lg border border-dashed border-rule bg-white/40 px-4 py-3">
+            <p className="font-display text-[0.6rem] font-bold uppercase tracking-[0.18em] text-ink/45">
+              Usuário de demonstração
+            </p>
+            <dl className="mt-2 space-y-1">
+              <div className="flex items-baseline gap-3">
+                <dt className="w-12 shrink-0 text-[0.7rem] font-medium uppercase tracking-wide text-ink/60">
+                  e-mail
+                </dt>
+                <dd className="font-display text-sm font-bold text-ink">demo@empreendai.com</dd>
+              </div>
+              <div className="flex items-baseline gap-3">
+                <dt className="w-12 shrink-0 text-[0.7rem] font-medium uppercase tracking-wide text-ink/60">
+                  senha
+                </dt>
+                <dd className="font-display text-sm font-bold text-ink">demo123456</dd>
+              </div>
+            </dl>
+            <p className="mt-2.5 text-[0.7rem] leading-snug text-ink/50">
+              Criado pelo seed do banco ao subir o ambiente de desenvolvimento.
+            </p>
+          </div>
         </div>
       </div>
     </main>
