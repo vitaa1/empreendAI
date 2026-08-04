@@ -70,7 +70,7 @@ model Sale {
   businessId  String
   business    Business   @relation(fields: [businessId], references: [id])
   customerId  String?
-  customer    Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customer    Customer?  @relation(fields: [customerId], references: [id], onDelete: Restrict)
   items       SaleItem[]
   total       Decimal    @db.Decimal(10, 2)
   paymentType String

@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../../../src/prisma/prisma.service';
+import { PaymentType } from '../../../src/sales/enums/payment-type.enum';
 import { createTestApp } from '../support/app-factory';
 import { registerAndLogin } from '../support/auth-helper';
 
@@ -23,6 +24,21 @@ describe('Customers (e2e)', () => {
   });
 
   afterAll(async () => {
+    // Ordem importa: com Sale.customer em Restrict, apagar Cliente antes das
+    // Vendas que o referenciam falharia — que é justamente a regra sob teste.
+    await prisma.saleItem.deleteMany({
+      where: {
+        sale: {
+          business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } },
+        },
+      },
+    });
+    await prisma.sale.deleteMany({
+      where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
+    });
+    await prisma.product.deleteMany({
+      where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
+    });
     await prisma.customer.deleteMany({
       where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
     });
@@ -82,6 +98,50 @@ describe('Customers (e2e)', () => {
       .get(`/api/v1/customers/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(404);
+  });
+
+  it('recusa remover cliente que já tem venda registrada', async () => {
+    const customerResponse = await request(app.getHttpServer())
+      .post('/api/v1/customers')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'João Comprador' })
+      .expect(201);
+    const customer = customerResponse.body as { id: string };
+
+    const productResponse = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Bolo de Cenoura', price: 25, stock: 10 })
+      .expect(201);
+    const product = productResponse.body as { id: string };
+
+    const saleResponse = await request(app.getHttpServer())
+      .post('/api/v1/sales')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        customerId: customer.id,
+        paymentType: PaymentType.PIX,
+        items: [{ productId: product.id, quantity: 2 }],
+      })
+      .expect(201);
+    const sale = saleResponse.body as { id: string };
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/customers/${customer.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(409);
+
+    // O cliente continua existindo...
+    await request(app.getHttpServer())
+      .get(`/api/v1/customers/${customer.id}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    // ...e a venda continua apontando para ele. É esta asserção que pega a
+    // regressão real: antes do Restrict, a exclusão passava e zerava o
+    // customerId da venda em silêncio.
+    const saleAfter = await prisma.sale.findUnique({ where: { id: sale.id } });
+    expect(saleAfter?.customerId).toBe(customer.id);
   });
 
   it('isola clientes entre negócios diferentes', async () => {
