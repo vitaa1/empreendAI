@@ -239,6 +239,74 @@ describe('Finance (e2e)', () => {
     );
   });
 
+  it('ignora conta a pagar (despesa não paga) no cálculo de lucro', async () => {
+    const month = new Date().toISOString().slice(0, 7);
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const beforeBody = before.body as {
+      totalExpenses: number;
+      profit: number;
+    };
+
+    // Conta a Pagar: dinheiro ainda não saiu do bolso, então não pode
+    // derrubar o Lucro do mês. Ver docs/adr/0001-despesa-em-regime-de-caixa.
+    await request(app.getHttpServer())
+      .post('/api/v1/finance/expenses')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        description: 'Farinha a prazo',
+        amount: 200,
+        paid: false,
+        dueDate: '2099-01-31',
+      })
+      .expect(201);
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const afterBody = after.body as { totalExpenses: number; profit: number };
+
+    expect(afterBody.totalExpenses).toBe(beforeBody.totalExpenses);
+    expect(afterBody.profit).toBe(beforeBody.profit);
+  });
+
+  it('passa a contar a despesa no lucro quando ela é marcada como paga', async () => {
+    const month = new Date().toISOString().slice(0, 7);
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/finance/expenses')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ description: 'Gás a prazo', amount: 150, paid: false })
+      .expect(201);
+    const expenseId = (created.body as { id: string }).id;
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    const beforeExpenses = (before.body as { totalExpenses: number })
+      .totalExpenses;
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/finance/expenses/${expenseId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ paid: true })
+      .expect(200);
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/finance/indicators?month=${month}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+
+    expect((after.body as { totalExpenses: number }).totalExpenses).toBe(
+      beforeExpenses + 150,
+    );
+  });
+
   it('isola indicadores entre negócios diferentes', async () => {
     const month = new Date().toISOString().slice(0, 7);
 

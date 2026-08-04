@@ -20,7 +20,9 @@ const schema = z.object({
   pago: z
     .boolean()
     .optional()
-    .describe('Se a despesa já foi paga (padrão: não)'),
+    .describe(
+      'Se o dinheiro já saiu. Padrão: sim. Informe false apenas quando o usuário disser que ainda vai pagar.',
+    ),
 });
 
 export function createRegistrarDespesaTool(expensesService: ExpensesService) {
@@ -43,7 +45,7 @@ export function createRegistrarDespesaTool(expensesService: ExpensesService) {
     {
       name: 'registrarDespesa',
       description:
-        'Registra uma despesa do negócio. Use quando o usuário disser que gastou ou pagou algo.',
+        'Registra uma despesa do negócio. Use quando o usuário disser que gastou ou pagou algo. Se ele disser que ainda vai pagar (ex.: "comprei a prazo", "vence dia 10"), informe pago=false: nesse caso vira conta a pagar e não entra no lucro do mês, porque o dinheiro ainda não saiu.',
       schema,
     },
   );

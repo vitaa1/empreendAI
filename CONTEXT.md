@@ -4,7 +4,7 @@ Gestão financeira e comercial de um microempreendedor brasileiro, operada por c
 
 O domínio é falado em duas línguas de propósito: o microempreendedor e o LLM falam **português**; o código fala **inglês**. Cada entrada abaixo traz os dois.
 
-> Três pontos citados aqui — `Reversal`, `Goal` e a Despesa em regime de caixa — são **alvo, não estado atual**: a decisão está tomada (ver `docs/adr/`) e o código ainda não a reflete. Hoje não há forma de estornar uma venda, nem Meta persistida, e o Lucro conta despesas ainda não pagas.
+> Dois identificadores citados aqui — `Reversal` e `Goal` — são **alvo, não estado atual**: a decisão está tomada (ver `docs/adr/`) e o código ainda não a reflete. Hoje não há forma de estornar uma venda, nem Meta persistida.
 
 ## Language
 

@@ -28,7 +28,10 @@ export class ExpensesService {
         amount: dto.amount,
         category: dto.category,
         dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
-        paid: dto.paid ?? false,
+        // Padrão pago: o usuário registra a despesa no momento em que gasta
+        // ("gastei 50 no gás"), e nesse fluxo o dinheiro já saiu. Conta a Pagar
+        // exige paid: false explícito. Ver docs/adr/0001.
+        paid: dto.paid ?? true,
       },
     });
     return this.toDto(expense);

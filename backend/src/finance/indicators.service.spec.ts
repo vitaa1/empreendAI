@@ -103,6 +103,29 @@ describe('IndicatorsService', () => {
       });
     });
 
+    // Regime de caixa (docs/adr/0001): Conta a Pagar não é Despesa e não pode
+    // entrar no Lucro. A soma de vendas e outras receitas não filtra por
+    // pagamento — só a de despesa.
+    it('soma apenas despesas pagas, deixando conta a pagar de fora', async () => {
+      prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: null },
+      });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+
+      await service.getRevenueBreakdown(BUSINESS_ID, '2026-08');
+
+      const expenseArgs = prisma.expense.aggregate.mock.calls[0][0] as {
+        where: { paid?: boolean };
+      };
+      expect(expenseArgs.where.paid).toBe(true);
+
+      const saleArgs = prisma.sale.aggregate.mock.calls[0][0] as {
+        where: { paid?: boolean };
+      };
+      expect(saleArgs.where.paid).toBeUndefined();
+    });
+
     it('devolve zero em cada parcela quando não há lançamento no mês, evitando NaN', async () => {
       prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
       prisma.otherRevenue.aggregate.mockResolvedValue({
