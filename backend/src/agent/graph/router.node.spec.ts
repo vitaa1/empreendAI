@@ -262,8 +262,15 @@ describe('createRouteDecider', () => {
 // O router só acerta o que o prompt descreve. Cada capacidade nova do domínio
 // precisa aparecer aqui, senão a intenção correspondente cai em GENERAL.
 describe('ROUTER_PROMPT', () => {
-  it('descreve correção de venda registrada errado como assunto do Comercial', () => {
-    expect(ROUTER_PROMPT).toMatch(/corrigir|corre(ç|c)(ão|ao)|estorn/i);
+  // Escopado à linha da rota SALES de propósito: um match no prompt inteiro
+  // passaria se "corrigir" aparecesse em outra rota, dando falsa confiança de
+  // que é o Comercial que atende correção de venda.
+  it('descreve correção de venda como assunto do Comercial', () => {
+    const salesRoute = ROUTER_PROMPT.split('\n').find((line) =>
+      line.startsWith('- `SALES`'),
+    );
+    expect(salesRoute).toBeDefined();
+    expect(salesRoute).toMatch(/corrigir|corre(ç|c)(ão|ao)|estorn/i);
   });
 
   it('traz um exemplo de usuário corrigindo uma venda', () => {
