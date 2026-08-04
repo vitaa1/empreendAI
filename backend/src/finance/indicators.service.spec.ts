@@ -11,6 +11,7 @@ describe('IndicatorsService', () => {
     sale: { aggregate: jest.Mock };
     otherRevenue: { aggregate: jest.Mock };
     expense: { aggregate: jest.Mock };
+    reversal: { aggregate: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -18,7 +19,10 @@ describe('IndicatorsService', () => {
       sale: { aggregate: jest.fn() },
       otherRevenue: { aggregate: jest.fn() },
       expense: { aggregate: jest.fn() },
+      reversal: { aggregate: jest.fn() },
     };
+    // Sem estorno é o caso comum; cada teste que precisar sobrescreve.
+    prisma.reversal.aggregate.mockResolvedValue({ _sum: { amount: null } });
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -211,6 +215,73 @@ describe('IndicatorsService', () => {
       await expect(
         service.calculateGoalProgress(BUSINESS_ID, '2026-07', 0),
       ).rejects.toThrow('Meta de faturamento deve ser positiva');
+    });
+  });
+
+  // Estorno é retroativo (docs/adr/0002): ele reduz o faturamento do mês da
+  // venda original. Sem descontar aqui, o mês continuaria mostrando uma venda
+  // que o usuário já declarou que não aconteceu.
+  describe('desconto de estornos', () => {
+    it('subtrai os estornos do mês da receita de venda', async () => {
+      prisma.sale.aggregate.mockResolvedValue({
+        _sum: { total: new Prisma.Decimal('1000') },
+      });
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: null },
+      });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+      prisma.reversal.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal('250') },
+      });
+
+      const result = await service.getRevenueBreakdown(BUSINESS_ID, '2026-07');
+
+      expect(result.salesRevenue).toBe(750);
+    });
+
+    it('agrega estornos por attributedAt e businessId, não por createdAt', async () => {
+      prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: null },
+      });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+
+      await service.getRevenueBreakdown(BUSINESS_ID, '2026-02');
+
+      const args = prisma.reversal.aggregate.mock.calls[0][0] as {
+        where: {
+          businessId: string;
+          attributedAt: { gte: Date; lt: Date };
+          createdAt?: unknown;
+        };
+      };
+      expect(args.where.businessId).toBe(BUSINESS_ID);
+      // attributedAt é o mês que o estorno corrige. Usar createdAt aqui
+      // jogaria a correção no mês em que o erro foi percebido.
+      expect(args.where.attributedAt.gte.toISOString()).toBe(
+        '2026-02-01T00:00:00.000Z',
+      );
+      expect(args.where.attributedAt.lt.toISOString()).toBe(
+        '2026-03-01T00:00:00.000Z',
+      );
+      expect(args.where.createdAt).toBeUndefined();
+    });
+
+    it('nunca deixa a receita de venda negativa', async () => {
+      prisma.sale.aggregate.mockResolvedValue({
+        _sum: { total: new Prisma.Decimal('100') },
+      });
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: null },
+      });
+      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
+      prisma.reversal.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal('150') },
+      });
+
+      const result = await service.getRevenueBreakdown(BUSINESS_ID, '2026-07');
+
+      expect(result.salesRevenue).toBe(0);
     });
   });
 });

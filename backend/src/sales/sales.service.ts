@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -14,13 +15,21 @@ export interface SaleItemDto {
   productId: string;
   productName: string;
   quantity: number;
+  // Quanto deste item foi estornado. `quantity` continua sendo o registrado
+  // originalmente — o estorno não reescreve a venda.
+  reversedQuantity: number;
   unitPrice: number;
 }
 
 export interface SaleDto {
   id: string;
   customerId: string | null;
+  // Valor original da venda. NUNCA muda, nem após estorno: a Venda é
+  // lançamento histórico (CONTEXT.md, termo "Venda").
   total: number;
+  reversedAmount: number;
+  // total - reversedAmount. É este que corresponde ao Faturamento.
+  netTotal: number;
   paymentType: string;
   createdAt: Date;
   items: SaleItemDto[];
@@ -30,8 +39,9 @@ type SaleWithItems = Prisma.SaleGetPayload<{
   include: { items: { include: { product: true } } };
 }>;
 
-// Só create/findAll/findOne: editar uma venda já registrada exigiria estornar
-// e reaplicar a baixa de estoque, uma feature própria fora do escopo desta fase.
+// A Venda nunca é editada nem removida: é lançamento histórico imutável. A
+// única correção possível é reverseItem, que não altera a Venda — registra um
+// Estorno ao lado dela. Ver docs/adr/0002-estorno-parcial-retroativo.md.
 @Injectable()
 export class SalesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -107,6 +117,65 @@ export class SalesService {
     return this.toDto(sale);
   }
 
+  // Estorno: declara que a venda registrou mais do que aconteceu. Não edita a
+  // Venda — ela é lançamento imutável. Ver docs/adr/0002 e CONTEXT.md.
+  async reverseItem(
+    businessId: string,
+    saleItemId: string,
+    quantity: number,
+    reason?: string,
+  ): Promise<void> {
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      throw new BadRequestException(
+        'Quantidade a estornar deve ser um inteiro positivo',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const item = await tx.saleItem.findFirst({
+        where: { id: saleItemId, sale: { businessId } },
+        include: { sale: true },
+      });
+      if (!item) {
+        throw new NotFoundException('Item de venda não encontrado');
+      }
+
+      // Guarda atômica, mesmo padrão da baixa de estoque em create(): a
+      // condição é reavaliada no UPDATE, então dois estornos simultâneos do
+      // mesmo item não passam os dois. Uma leitura prévia seguida de INSERT
+      // deixaria essa corrida aberta sob READ COMMITTED.
+      const guarded = await tx.saleItem.updateMany({
+        where: {
+          id: saleItemId,
+          reversedQuantity: { lte: item.quantity - quantity },
+        },
+        data: { reversedQuantity: { increment: quantity } },
+      });
+      if (guarded.count === 0) {
+        throw new ConflictException(
+          'Quantidade a estornar excede o que resta desta venda',
+        );
+      }
+
+      await tx.product.update({
+        where: { id: item.productId },
+        data: { stock: { increment: quantity } },
+      });
+
+      await tx.reversal.create({
+        data: {
+          businessId,
+          saleItemId,
+          quantity,
+          amount: item.unitPrice.times(quantity),
+          // O mês que o estorno corrige é o da VENDA, não o de hoje.
+          attributedAt: item.sale.createdAt,
+          reason: reason ?? null,
+        },
+      });
+    });
+  }
+
   async findAll(
     businessId: string,
     query: ListSalesQueryDto,
@@ -157,10 +226,20 @@ export class SalesService {
   }
 
   private toDto(sale: SaleWithItems): SaleDto {
+    // Calculado em memória a partir dos itens que já vieram no include —
+    // nenhuma query extra por venda listada.
+    const reversedAmount = sale.items.reduce(
+      (acc, item) => acc.plus(item.unitPrice.times(item.reversedQuantity)),
+      new Prisma.Decimal(0),
+    );
+    const total = new Prisma.Decimal(sale.total);
+
     return {
       id: sale.id,
       customerId: sale.customerId,
-      total: Number(sale.total),
+      total: Number(total),
+      reversedAmount: Number(reversedAmount),
+      netTotal: Number(total.minus(reversedAmount)),
       paymentType: sale.paymentType,
       createdAt: sale.createdAt,
       items: sale.items.map((item) => ({
@@ -168,6 +247,7 @@ export class SalesService {
         productId: item.productId,
         productName: item.product.name,
         quantity: item.quantity,
+        reversedQuantity: item.reversedQuantity,
         unitPrice: Number(item.unitPrice),
       })),
     };
