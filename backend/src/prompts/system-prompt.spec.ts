@@ -89,6 +89,17 @@ describe('buildSpecialistPrompt', () => {
     expect(prompt).toContain('assumption');
   });
 
+  // simularCenario só sabe reajustar o negócio inteiro. Sem esta instrução, um
+  // pedido natural ("e se eu aumentar o preço do bolo em 10%?") seria atendido
+  // como se fosse o negócio todo, inflando a resposta pela participação dos
+  // demais produtos — erro grande com aparência de número exato.
+  it('proíbe o Analista de simular cenário de um produto isolado', () => {
+    const prompt = buildSpecialistPrompt(AgentRoute.ANALYST, AT);
+
+    expect(prompt).toContain('negócio inteiro');
+    expect(prompt).toMatch(/produto (específico|isolado)/);
+  });
+
   // GENERAL roda sem tool nenhuma; o prompt não pode sugerir que ele
   // consegue consultar o negócio, senão ele alucina dado em vez de recusar.
   it('avisa o Geral de que ele não tem tools', () => {

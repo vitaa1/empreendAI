@@ -153,6 +153,26 @@ describe('SimulationService', () => {
     expect(result.month).toBe('2026-07');
   });
 
+  // A premissa avisava sobre volume constante, mas não sobre o escopo: o
+  // reajuste incide sobre TODA a receita de venda, nunca sobre um produto.
+  // Sem isso enunciado, "e se eu aumentar o preço do bolo em 10%?" é
+  // respondido com +10% sobre o faturamento inteiro — número muito errado
+  // com cara de exato.
+  it('enuncia que o reajuste vale para todos os produtos, não para um só', async () => {
+    indicatorsService.getRevenueBreakdown.mockResolvedValue({
+      salesRevenue: 1000,
+      otherRevenue: 0,
+      totalExpenses: 500,
+    });
+
+    const result = await service.simulateScenario(BUSINESS_ID, {
+      month: '2026-07',
+      priceChangePercent: 10,
+    });
+
+    expect(result.assumption).toMatch(/todos os produtos/i);
+  });
+
   it('busca o breakdown do businessId e mês recebidos', async () => {
     indicatorsService.getRevenueBreakdown.mockResolvedValue({
       salesRevenue: 100,
