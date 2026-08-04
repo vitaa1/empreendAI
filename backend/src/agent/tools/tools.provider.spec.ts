@@ -6,7 +6,7 @@ import { SalesService } from '../../sales/sales.service';
 import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
-import { RevenuesService } from '../../finance/revenues.service';
+import { OtherRevenuesService } from '../../finance/other-revenues.service';
 import { RagService } from '../../rag/rag.service';
 import { SimulationService } from '../../simulation/simulation.service';
 import { McpToolsProvider } from './mcp-tools.provider';
@@ -48,7 +48,7 @@ function buildProvider(mcpTools: StructuredToolInterface[]): ToolsProvider {
     {} as ProductsService,
     {} as CustomersService,
     {} as ExpensesService,
-    {} as RevenuesService,
+    {} as OtherRevenuesService,
     {} as RagService,
     {} as SimulationService,
     mcpToolsProvider,
@@ -170,7 +170,7 @@ describe('ToolsProvider', () => {
         {} as ProductsService,
         {} as CustomersService,
         {} as ExpensesService,
-        {} as RevenuesService,
+        {} as OtherRevenuesService,
         {} as RagService,
         {} as SimulationService,
         { getTools } as unknown as McpToolsProvider,

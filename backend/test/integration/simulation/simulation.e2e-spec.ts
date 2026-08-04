@@ -70,7 +70,7 @@ describe('Simulation (e2e)', () => {
     await prisma.expense.deleteMany({
       where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
     });
-    await prisma.revenue.deleteMany({
+    await prisma.otherRevenue.deleteMany({
       where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
     });
     await prisma.business.deleteMany({
@@ -110,7 +110,7 @@ describe('Simulation (e2e)', () => {
     const countsBefore = await Promise.all([
       prisma.sale.count({ where: { businessId: businessIdA } }),
       prisma.expense.count({ where: { businessId: businessIdA } }),
-      prisma.revenue.count({ where: { businessId: businessIdA } }),
+      prisma.otherRevenue.count({ where: { businessId: businessIdA } }),
     ]);
 
     await simulationService.simulateScenario(businessIdA, {
@@ -122,7 +122,7 @@ describe('Simulation (e2e)', () => {
     const countsAfter = await Promise.all([
       prisma.sale.count({ where: { businessId: businessIdA } }),
       prisma.expense.count({ where: { businessId: businessIdA } }),
-      prisma.revenue.count({ where: { businessId: businessIdA } }),
+      prisma.otherRevenue.count({ where: { businessId: businessIdA } }),
     ]);
 
     expect(countsAfter).toEqual(countsBefore);

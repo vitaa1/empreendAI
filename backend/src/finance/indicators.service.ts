@@ -46,10 +46,10 @@ export class IndicatorsService {
     const { start, end } = getMonthRangeUTC(month);
     const period = { businessId, createdAt: { gte: start, lt: end } };
 
-    const [salesAggregate, revenuesAggregate, expensesAggregate] =
+    const [salesAggregate, otherRevenuesAggregate, expensesAggregate] =
       await Promise.all([
         this.prisma.sale.aggregate({ where: period, _sum: { total: true } }),
-        this.prisma.revenue.aggregate({
+        this.prisma.otherRevenue.aggregate({
           where: period,
           _sum: { amount: true },
         }),
@@ -61,7 +61,7 @@ export class IndicatorsService {
 
     return {
       salesRevenue: Number(salesAggregate._sum.total ?? 0),
-      otherRevenue: Number(revenuesAggregate._sum.amount ?? 0),
+      otherRevenue: Number(otherRevenuesAggregate._sum.amount ?? 0),
       totalExpenses: Number(expensesAggregate._sum.amount ?? 0),
     };
   }

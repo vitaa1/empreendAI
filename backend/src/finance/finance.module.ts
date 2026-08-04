@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ExpensesController } from './expenses.controller';
 import { ExpensesService } from './expenses.service';
-import { RevenuesController } from './revenues.controller';
-import { RevenuesService } from './revenues.service';
+import { OtherRevenuesController } from './other-revenues.controller';
+import { OtherRevenuesService } from './other-revenues.service';
 import { IndicatorsController } from './indicators.controller';
 import { IndicatorsService } from './indicators.service';
 
@@ -12,8 +12,12 @@ import { IndicatorsService } from './indicators.service';
 // config.configurable do agente) — o Service confia no que recebe e filtra
 // por ele, nunca valida a origem sozinho.
 @Module({
-  controllers: [ExpensesController, RevenuesController, IndicatorsController],
-  providers: [ExpensesService, RevenuesService, IndicatorsService],
-  exports: [IndicatorsService, ExpensesService, RevenuesService],
+  controllers: [
+    ExpensesController,
+    OtherRevenuesController,
+    IndicatorsController,
+  ],
+  providers: [ExpensesService, OtherRevenuesService, IndicatorsService],
+  exports: [IndicatorsService, ExpensesService, OtherRevenuesService],
 })
 export class FinanceModule {}

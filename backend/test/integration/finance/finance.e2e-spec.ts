@@ -40,7 +40,7 @@ describe('Finance (e2e)', () => {
     await prisma.expense.deleteMany({
       where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
     });
-    await prisma.revenue.deleteMany({
+    await prisma.otherRevenue.deleteMany({
       where: { business: { name: { in: [OWNER_BUSINESS, OTHER_BUSINESS] } } },
     });
     await prisma.business.deleteMany({
@@ -124,7 +124,7 @@ describe('Finance (e2e)', () => {
 
   it('cria, atualiza e remove uma receita', async () => {
     const createResponse = await request(app.getHttpServer())
-      .post('/api/v1/finance/revenues')
+      .post('/api/v1/finance/other-revenues')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ description: 'Consultoria extra', amount: 300 })
       .expect(201);
@@ -132,44 +132,44 @@ describe('Finance (e2e)', () => {
     const created = createResponse.body as { id: string };
 
     await request(app.getHttpServer())
-      .patch(`/api/v1/finance/revenues/${created.id}`)
+      .patch(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ amount: 350 })
       .expect(200);
 
     await request(app.getHttpServer())
-      .delete(`/api/v1/finance/revenues/${created.id}`)
+      .delete(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(204);
   });
 
   it('isola receitas entre negócios diferentes', async () => {
     const createResponse = await request(app.getHttpServer())
-      .post('/api/v1/finance/revenues')
+      .post('/api/v1/finance/other-revenues')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ description: 'Receita do dono', amount: 100 })
       .expect(201);
     const created = createResponse.body as { id: string };
 
     await request(app.getHttpServer())
-      .get(`/api/v1/finance/revenues/${created.id}`)
+      .get(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${otherToken}`)
       .expect(404);
 
     await request(app.getHttpServer())
-      .patch(`/api/v1/finance/revenues/${created.id}`)
+      .patch(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${otherToken}`)
       .send({ amount: 999 })
       .expect(404);
 
     await request(app.getHttpServer())
-      .delete(`/api/v1/finance/revenues/${created.id}`)
+      .delete(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${otherToken}`)
       .expect(404);
 
     // Limpa o registro para não inflar o teste de indicadores do mês corrente, mais abaixo.
     await request(app.getHttpServer())
-      .delete(`/api/v1/finance/revenues/${created.id}`)
+      .delete(`/api/v1/finance/other-revenues/${created.id}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(204);
   });
@@ -209,7 +209,7 @@ describe('Finance (e2e)', () => {
       .expect(201);
 
     await request(app.getHttpServer())
-      .post('/api/v1/finance/revenues')
+      .post('/api/v1/finance/other-revenues')
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ description: 'Receita extra indicadores', amount: 50 })
       .expect(201);
@@ -248,7 +248,7 @@ describe('Finance (e2e)', () => {
       .expect(200);
 
     const otherRevenue = await request(app.getHttpServer())
-      .post('/api/v1/finance/revenues')
+      .post('/api/v1/finance/other-revenues')
       .set('Authorization', `Bearer ${otherToken}`)
       .send({ description: 'Receita do outro negócio', amount: 9999 })
       .expect(201);
@@ -262,7 +262,7 @@ describe('Finance (e2e)', () => {
 
     await request(app.getHttpServer())
       .delete(
-        `/api/v1/finance/revenues/${(otherRevenue.body as { id: string }).id}`,
+        `/api/v1/finance/other-revenues/${(otherRevenue.body as { id: string }).id}`,
       )
       .set('Authorization', `Bearer ${otherToken}`)
       .expect(204);

@@ -1,6 +1,6 @@
 import { IsNumber, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
-export class CreateRevenueDto {
+export class CreateOtherRevenueDto {
   @IsString()
   @MinLength(1)
   @MaxLength(255)

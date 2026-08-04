@@ -6,7 +6,7 @@ import { SalesService } from '../../sales/sales.service';
 import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
 import { ExpensesService } from '../../finance/expenses.service';
-import { RevenuesService } from '../../finance/revenues.service';
+import { OtherRevenuesService } from '../../finance/other-revenues.service';
 import { RagService } from '../../rag/rag.service';
 import { SimulationService } from '../../simulation/simulation.service';
 import { createConsultarIndicadoresTool } from './consultar-indicadores.tool';
@@ -75,7 +75,7 @@ export class ToolsProvider {
     private readonly productsService: ProductsService,
     private readonly customersService: CustomersService,
     private readonly expensesService: ExpensesService,
-    private readonly revenuesService: RevenuesService,
+    private readonly otherRevenuesService: OtherRevenuesService,
     private readonly ragService: RagService,
     private readonly simulationService: SimulationService,
     private readonly mcpToolsProvider: McpToolsProvider,
@@ -92,7 +92,7 @@ export class ToolsProvider {
       createConsultarClientesTool(this.customersService),
       createRegistrarVendaTool(this.salesService),
       createRegistrarDespesaTool(this.expensesService),
-      createRegistrarReceitaTool(this.revenuesService),
+      createRegistrarReceitaTool(this.otherRevenuesService),
       createCalcularMetaTool(this.indicatorsService),
       createBuscarConhecimentoTool(this.ragService),
       createSimularCenarioTool(this.simulationService),
