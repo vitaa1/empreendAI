@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { AgentRoute } from '@prisma/client';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { IndicatorsService } from '../../finance/indicators.service';
+import { GoalsService } from '../../finance/goals.service';
 import { SalesService } from '../../sales/sales.service';
 import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
@@ -21,6 +22,7 @@ const LOCAL_TOOL_NAMES = [
   'registrarDespesa',
   'registrarReceita',
   'calcularMeta',
+  'definirMeta',
   'buscarConhecimento',
   'simularCenario',
 ];
@@ -44,6 +46,7 @@ function buildProvider(mcpTools: StructuredToolInterface[]): ToolsProvider {
   } as unknown as McpToolsProvider;
   return new ToolsProvider(
     {} as IndicatorsService,
+    {} as GoalsService,
     {} as SalesService,
     {} as ProductsService,
     {} as CustomersService,
@@ -110,6 +113,7 @@ describe('ToolsProvider', () => {
         'registrarDespesa',
         'registrarReceita',
         'calcularMeta',
+        'definirMeta',
         'buscarConhecimento',
       ]);
     });
@@ -146,7 +150,16 @@ describe('ToolsProvider', () => {
         'buscarConhecimento',
         'simularCenario',
       ]);
-      expect(tools.some((t) => t.name.startsWith('registrar'))).toBe(false);
+      // Lista explícita em vez do prefixo "registrar": definirMeta escreve e
+      // não começa com registrar — passaria por baixo da checagem antiga.
+      // Toda tool de escrita nova precisa entrar aqui.
+      const WRITE_TOOLS = [
+        'registrarVenda',
+        'registrarDespesa',
+        'registrarReceita',
+        'definirMeta',
+      ];
+      expect(tools.filter((t) => WRITE_TOOLS.includes(t.name))).toEqual([]);
     });
 
     it('não dá nenhuma tool ao Geral', async () => {
@@ -166,6 +179,7 @@ describe('ToolsProvider', () => {
       const getTools = jest.fn().mockResolvedValue(MCP_TOOLS.map(fakeMcpTool));
       const provider = new ToolsProvider(
         {} as IndicatorsService,
+        {} as GoalsService,
         {} as SalesService,
         {} as ProductsService,
         {} as CustomersService,

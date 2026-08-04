@@ -5,9 +5,12 @@ import { OtherRevenuesController } from './other-revenues.controller';
 import { OtherRevenuesService } from './other-revenues.service';
 import { IndicatorsController } from './indicators.controller';
 import { IndicatorsService } from './indicators.service';
+import { GoalsService } from './goals.service';
 
-// Os 3 Services são exportados para o AgentModule (tools consultarIndicadores,
-// registrarDespesa, registrarReceita). Quem os injetar precisa sempre derivar
+// Os 4 Services são exportados para o AgentModule (tools consultarIndicadores,
+// registrarDespesa, registrarReceita, definirMeta/calcularMeta). GoalsService
+// não tem controller: a Meta é operada pelo agente, não por REST.
+// Quem os injetar precisa sempre derivar
 // o businessId de uma fonte autenticada (JWT via @CurrentUser(), ou
 // config.configurable do agente) — o Service confia no que recebe e filtra
 // por ele, nunca valida a origem sozinho.
@@ -17,7 +20,17 @@ import { IndicatorsService } from './indicators.service';
     OtherRevenuesController,
     IndicatorsController,
   ],
-  providers: [ExpensesService, OtherRevenuesService, IndicatorsService],
-  exports: [IndicatorsService, ExpensesService, OtherRevenuesService],
+  providers: [
+    ExpensesService,
+    OtherRevenuesService,
+    IndicatorsService,
+    GoalsService,
+  ],
+  exports: [
+    IndicatorsService,
+    ExpensesService,
+    OtherRevenuesService,
+    GoalsService,
+  ],
 })
 export class FinanceModule {}
