@@ -8,7 +8,7 @@ import type { LLMProvider } from '../llm/llm-provider.interface';
 
 // Lido uma vez no load do módulo, como o system_prompt.md — nada de I/O
 // de disco por requisição.
-const ROUTER_PROMPT = readFileSync(
+export const ROUTER_PROMPT = readFileSync(
   join(__dirname, '..', '..', 'prompts', 'router_prompt.md'),
   'utf-8',
 );

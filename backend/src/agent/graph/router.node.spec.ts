@@ -7,6 +7,7 @@ import {
   createRouteDecider,
   createRouterNode,
   ROUTER_HISTORY_WINDOW,
+  ROUTER_PROMPT,
   ROUTER_STREAM_TAG,
 } from './router.node';
 
@@ -255,5 +256,26 @@ describe('createRouteDecider', () => {
     const result = await decide([new HumanMessage('oi')]);
 
     expect(result).toEqual({ route: AgentRoute.ANALYST, fallback: true });
+  });
+});
+
+// O router só acerta o que o prompt descreve. Cada capacidade nova do domínio
+// precisa aparecer aqui, senão a intenção correspondente cai em GENERAL.
+describe('ROUTER_PROMPT', () => {
+  it('descreve correção de venda registrada errado como assunto do Comercial', () => {
+    expect(ROUTER_PROMPT).toMatch(/corrigir|corre(ç|c)(ão|ao)|estorn/i);
+  });
+
+  it('traz um exemplo de usuário corrigindo uma venda', () => {
+    const salesExamples = ROUTER_PROMPT.split('\n').filter((line) =>
+      line.includes('`SALES`'),
+    );
+    expect(salesExamples.some((line) => /foram|errei|engano/i.test(line))).toBe(
+      true,
+    );
+  });
+
+  it('mantém metas de faturamento no Financeiro', () => {
+    expect(ROUTER_PROMPT).toMatch(/metas? de faturamento/i);
   });
 });
