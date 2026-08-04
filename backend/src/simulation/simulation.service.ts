@@ -84,8 +84,13 @@ export class SimulationService {
       baseline,
       projected,
       difference,
+      // A premissa enuncia as DUAS coisas que a projeção assume. O escopo era
+      // o buraco: o reajuste incide sobre toda a receita de venda do mês, e
+      // sem dizer isso, "e se eu aumentar o preço do bolo em 10%?" volta como
+      // +10% no faturamento inteiro — errado por um fator igual à participação
+      // do bolo nas vendas, com aparência de número exato.
       assumption:
-        'Projeção assume volume de vendas e outras receitas constantes — não modela como a demanda reagiria à mudança de preço.',
+        'Projeção assume volume de vendas e outras receitas constantes — não modela como a demanda reagiria à mudança de preço. O reajuste de preço é aplicado a todos os produtos: não é possível simular a mudança de preço de um produto isolado.',
     };
   }
 

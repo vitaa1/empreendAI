@@ -45,7 +45,7 @@ export function createSimularCenarioTool(simulationService: SimulationService) {
     {
       name: 'simularCenario',
       description:
-        'Projeta faturamento, despesa, lucro e margem de um mês (YYYY-MM) sob uma variação de preço e/ou de despesa, sem gravar nada. Use para perguntas hipotéticas como "e se eu aumentar os preços em 10%?" ou "e se minhas despesas caírem 5%?". Exige ao menos uma das duas variações.',
+        'Projeta faturamento, despesa, lucro e margem de um mês (YYYY-MM) sob uma variação de preço e/ou de despesa, sem gravar nada. Use para perguntas hipotéticas como "e se eu aumentar os preços em 10%?" ou "e se minhas despesas caírem 5%?". Exige ao menos uma das duas variações. A projeção é sempre do negócio inteiro: o reajuste de preço vale para todos os produtos, e não há como simular a mudança de preço de um produto isolado.',
       schema,
     },
   );
