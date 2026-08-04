@@ -378,6 +378,13 @@ describe('SalesService', () => {
       expect(tx.saleItem.updateMany).not.toHaveBeenCalled();
     });
 
+    it('recusa motivo acima do limite, sem tocar no banco', async () => {
+      await expect(
+        service.reverseItem(BUSINESS_ID, 'item-1', 1, 'x'.repeat(256)),
+      ).rejects.toThrow();
+      expect(tx.saleItem.findFirst).not.toHaveBeenCalled();
+    });
+
     it('recusa quantidade zero ou negativa', async () => {
       await expect(
         service.reverseItem(BUSINESS_ID, 'item-1', 0),

@@ -13,8 +13,8 @@ import { SimulationService } from '../../simulation/simulation.service';
 import { McpToolsProvider } from './mcp-tools.provider';
 import {
   READ_ONLY_ROUTES,
+  READ_ONLY_TOOL_NAMES,
   ToolsProvider,
-  WRITE_TOOL_NAMES,
 } from './tools.provider';
 
 const LOCAL_TOOL_NAMES = [
@@ -156,10 +156,11 @@ describe('ToolsProvider', () => {
         'buscarConhecimento',
         'simularCenario',
       ]);
-      // Usa a MESMA lista do código de produção: se uma tool de escrita nova
-      // for esquecida lá, ela também some daqui — por isso a garantia forte é
-      // a guarda de boot em tools.provider.ts, não este teste.
-      expect(tools.filter((t) => WRITE_TOOL_NAMES.has(t.name))).toEqual([]);
+      // Fail-closed: qualquer tool que não esteja declarada como somente
+      // leitura é violação, mesmo que seja desconhecida.
+      expect(tools.filter((t) => !READ_ONLY_TOOL_NAMES.has(t.name))).toEqual(
+        [],
+      );
     });
 
     it('não dá nenhuma tool ao Geral', async () => {
@@ -247,19 +248,21 @@ describe('ToolsProvider', () => {
   // A garantia de verdade da invariante: violá-la derruba o boot, não espera
   // alguém rodar o teste certo.
   describe('guarda de rotas somente-leitura', () => {
-    it('mantém toda tool de escrita fora das rotas somente-leitura', async () => {
+    it('só permite tools declaradas como somente-leitura nessas rotas', async () => {
       const byRoute = await providerWithFullCatalog().buildByRoute();
 
       for (const route of READ_ONLY_ROUTES) {
-        const offenders = byRoute[route].filter((t) =>
-          WRITE_TOOL_NAMES.has(t.name),
+        const offenders = byRoute[route].filter(
+          (t) => !READ_ONLY_TOOL_NAMES.has(t.name),
         );
         expect(offenders).toEqual([]);
       }
     });
 
-    it('conhece estornarVenda como tool de escrita', () => {
-      expect(WRITE_TOOL_NAMES.has('estornarVenda')).toBe(true);
+    it('não declara nenhuma tool de escrita como somente-leitura', () => {
+      for (const name of ['registrarVenda', 'estornarVenda', 'definirMeta']) {
+        expect(READ_ONLY_TOOL_NAMES.has(name)).toBe(false);
+      }
     });
   });
 });

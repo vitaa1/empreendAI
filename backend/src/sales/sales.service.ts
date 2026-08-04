@@ -35,6 +35,8 @@ export interface SaleDto {
   items: SaleItemDto[];
 }
 
+export const MAX_REASON_LENGTH = 255;
+
 type SaleWithItems = Prisma.SaleGetPayload<{
   include: { items: { include: { product: true } } };
 }>;
@@ -128,6 +130,14 @@ export class SalesService {
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new BadRequestException(
         'Quantidade a estornar deve ser um inteiro positivo',
+      );
+    }
+    // Validado aqui, e não só no schema da tool: o Service é a fronteira da
+    // regra de negócio, e hoje ele é a única defesa se um dia surgir um
+    // segundo chamador (um controller REST, por exemplo).
+    if (reason !== undefined && reason.length > MAX_REASON_LENGTH) {
+      throw new BadRequestException(
+        `Motivo do estorno deve ter no máximo ${MAX_REASON_LENGTH} caracteres`,
       );
     }
 

@@ -36,6 +36,7 @@ model Business {
   expenses      Expense[]
   otherRevenues OtherRevenue[]
   goals         Goal[]
+  reversals     Reversal[]
   conversations Conversation[]
 }
 
@@ -106,6 +107,7 @@ model Reversal {
   // Denormalizado de propósito: permite agregar estornos por período direto,
   // sem JOIN até Sale em toda consulta financeira. Ver indicators.service.ts.
   businessId String
+  business   Business @relation(fields: [businessId], references: [id])
   saleItemId String
   saleItem   SaleItem @relation(fields: [saleItemId], references: [id])
   quantity   Int

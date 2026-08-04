@@ -1,6 +1,6 @@
 import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
-import { SalesService } from '../../sales/sales.service';
+import { MAX_REASON_LENGTH, SalesService } from '../../sales/sales.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
 import { runToolSafely } from './tool-error-handler';
 
@@ -20,7 +20,7 @@ const schema = z.object({
     ),
   motivo: z
     .string()
-    .max(255)
+    .max(MAX_REASON_LENGTH)
     .optional()
     .describe('O que o usuário disse sobre o erro, se ele explicou'),
 });

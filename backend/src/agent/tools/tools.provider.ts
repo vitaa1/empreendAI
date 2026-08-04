@@ -33,16 +33,22 @@ const MCP_TOOL_NAMES: ReadonlySet<string> = new Set([
   'consulta_cnpj',
 ]);
 
-// Tools que gravam. Vive em código de produção, e não só no teste, porque é
-// daqui que sai a guarda de ROTAS_SOMENTE_LEITURA abaixo: uma tool de escrita
-// nova precisa ser registrada em UM lugar, e a violação falha no boot em vez de
-// depender de alguém lembrar de atualizar um spec.
-export const WRITE_TOOL_NAMES = new Set<string>([
-  'registrarVenda',
-  'estornarVenda',
-  'registrarDespesa',
-  'registrarReceita',
-  'definirMeta',
+// Allowlist de tools comprovadamente somente-leitura. A lista é destas, e não
+// das que escrevem, de propósito: assim a guarda abaixo é *fail-closed* — uma
+// tool desconhecida (inclusive vinda do MCP) alocada a uma rota somente-leitura
+// derruba o boot por padrão, em vez de passar por não estar numa lista de
+// escrita que alguém esqueceu de atualizar.
+export const READ_ONLY_TOOL_NAMES = new Set<string>([
+  'consultarIndicadores',
+  'consultarVendas',
+  'consultarProdutos',
+  'consultarClientes',
+  'calcularMeta',
+  'buscarConhecimento',
+  // Projeta, nunca persiste — ver simulation.service.spec.ts.
+  'simularCenario',
+  'consulta_cep',
+  'consulta_cnpj',
 ]);
 
 // ANALYST é somente leitura por construção — é o que sustenta usá-lo como
@@ -98,12 +104,12 @@ const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
 // Falhar aqui é preferível a confiar num teste que alguém pode esquecer de
 // atualizar ao adicionar a próxima tool de escrita.
 for (const route of READ_ONLY_ROUTES) {
-  const offenders = TOOLS_BY_ROUTE[route].filter((name) =>
-    WRITE_TOOL_NAMES.has(name),
+  const offenders = TOOLS_BY_ROUTE[route].filter(
+    (name) => !READ_ONLY_TOOL_NAMES.has(name),
   );
   if (offenders.length > 0) {
     throw new Error(
-      `Rota somente-leitura ${route} recebeu tool(s) de escrita: ${offenders.join(', ')}`,
+      `Rota somente-leitura ${route} recebeu tool(s) não declarada(s) como somente-leitura: ${offenders.join(', ')}`,
     );
   }
 }
