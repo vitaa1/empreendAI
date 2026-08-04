@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 ## Visão Geral do Projeto
 
 **empreendAI** — agente de IA para microempreendedores brasileiros (ambulantes, vendedores autônomos, donos de pequenos negócios).
@@ -11,6 +13,7 @@ Toda decisão de arquitetura deve ser explicável em uma entrevista técnica.
 Isto **não é** um chatbot. É um Agente de IA que executa ações através de tools.
 
 Documento de arquitetura completo: `docs/ARCHITECTURE.md`.
+**Linguagem do domínio: `CONTEXT.md`** — o que cada termo do negócio significa e com que nome aparece no código. Consultar antes de nomear qualquer coisa ou de escrever regra de negócio; decisões de domínio ficam em `docs/adr/`.
 
 ---
 
@@ -27,39 +30,43 @@ Manter simples, modular e explicável. Este projeto nunca deve virar um ERP.
 
 ## Stack
 
-| Camada            | Tecnologia                                            |
-| ----------------- | ----------------------------------------------------- |
-| Frontend          | Next.js · TypeScript · Tailwind CSS                   |
-| Streaming         | Vercel AI SDK (`useChat`)                             |
-| Backend           | Node.js · NestJS · TypeScript                         |
-| Agente            | LangGraph · LangChain                                 |
-| Protocolo de Tool | MCP (servidor Node.js/TypeScript)                     |
-| LLM               | Google Gemini (via interface `LLMProvider`)           |
-| Banco de Dados    | PostgreSQL + pgvector · Prisma                        |
-| Infraestrutura    | Docker · Docker Compose                               |
+| Camada            | Tecnologia                                  |
+| ----------------- | ------------------------------------------- |
+| Frontend          | Next.js · TypeScript · Tailwind · Vercel AI SDK (`useChat`) |
+| Backend           | Node.js · NestJS · TypeScript               |
+| Agente            | LangGraph · LangChain                       |
+| Protocolo de Tool | MCP (servidor Node.js/TypeScript)           |
+| LLM               | Google Gemini (via interface `LLMProvider`) |
+| Banco de Dados    | PostgreSQL + pgvector · Prisma              |
+| Infraestrutura    | Docker · Docker Compose                     |
 
 ---
 
 ## Arquitetura
 
 ```
-Next.js (useChat)
-    ↓ streaming (SSE)
-NestJS (REST API)
+Next.js (useChat) → SSE → NestJS (/api/v1)
     ↓
-Agente LangGraph (padrão ReAct — MVP com 2 nós)
-    ├── node: agent  → entende intenção, decide a tool, gera resposta
-    └── node: tools  → executa a tool escolhida (loop até concluir)
-    (Fase 4: router → agentes Financeiro / Comercial / Analista)
+Grafo multiagente LangGraph (backend/src/agent/graph/)
+    ├── node router → classifica o turno em AgentRoute, grava a rota no estado
+    └── aresta condicional por rota:
+        ├── FINANCE · SALES · ANALYST → subgrafo ReAct (specialist-graph.factory.ts),
+        │     cada um com seu subconjunto de tools e seu prompt em prompts/agents/*.md
+        └── GENERAL → nó folha: sem tools, sem loop (general.node.ts)
     ↓ tools (LangChain) + cliente MCP
-Services (regras de negócio) ──┬── Servidor MCP
-    ↓                          │      ├── consultar_postgres
-Prisma                         │      ├── calculadora_financeira
-    ↓                          │      └── consulta_cep / consulta_cnpj
+Services (regras de negócio) ──┬── Servidor MCP (consulta_cep · consulta_cnpj)
+    ↓ Prisma                   │
 PostgreSQL + pgvector ─────────┘
 ```
 
 **Regra:** a lógica de negócio vive exclusivamente nos **Services** — nunca em prompts, nunca em nodes do agente. As Tools (LangChain) e as tools do MCP são finas: validam entrada, chamam o Service correspondente e retornam saída estruturada.
+
+Não óbvio pelo código isolado:
+
+- O grafo **não é cacheado entre requisições** de propósito — o prompt embute a data corrente, e cachear congelaria essa data (ver comentário em `multi-agent-graph.factory.ts`).
+- O catálogo de tools é montado **uma vez** e particionado por rota (`ToolsProvider.buildByRoute()`).
+- A rota vive no estado do grafo porque é ela que a aresta condicional lê; o `AgentService` a captura do stream e o `ConversationsService` a persiste em `Message.route`.
+- O chat degrada graciosamente **sem o MCP** (compose usa `service_started`, não `service_healthy`).
 
 ---
 
@@ -80,36 +87,56 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 
 ## Estrutura do Projeto
 
+Monorepo com **npm workspaces** (`backend`, `frontend`, `mcp-server`) — `npm ci` na raiz instala os três.
+
 ```
-/
-├── backend/
-│   ├── src/
-│   │   ├── auth/          # JWT, guards
-│   │   ├── finance/        # receitas, despesas, indicadores
-│   │   ├── products/       # produtos, estoque
-│   │   ├── customers/      # clientes
-│   │   ├── sales/          # vendas
-│   │   ├── agent/          # grafo LangGraph, nodes, estado
-│   │   │   └── tools/       # tools LangChain (chamam os Services)
-│   │   ├── rag/             # ingestão e tool de busca (pgvector)
-│   │   └── prompts/         # system_prompt.md, router_prompt.md, etc.
-│   ├── prisma/
-│   │   └── schema.prisma
-│   └── test/
-│       └── integration/     # banco de teste dedicado via Docker; uma pasta por módulo (auth/, products/, ...)
-│                              # (unitários ficam ao lado do código, *.spec.ts)
-├── frontend/
-│   └── src/
-│       ├── app/              # páginas do Next.js App Router
-│       └── components/       # componentes do Chat e das demais páginas
-├── mcp-server/
-│   └── src/tools/             # tools MCP standalone
-├── docker-compose.yml
-├── docs/
-│   └── ARCHITECTURE.md
-├── .env.example
-└── CLAUDE.md
+backend/src/
+  auth · finance · products · customers · sales · simulation · suggestions   # módulos NestJS
+  agent/graph/    # router.node · multi-agent/specialist factories · general.node · graph-tap
+  agent/tools/    # tools LangChain (finas) + MCP provider
+  agent/llm/      # LLMProvider (interface) + GeminiLlmProvider
+  agent/conversations/ · agent/eval/
+  rag/            # markdown-splitter · embeddings · busca (pgvector)
+  prompts/        # system_prompt.md · router_prompt.md · agents/*.md
+backend/scripts/            # ingest.ts · eval-routing.ts · routing-golden-set.ts
+backend/test/integration/   # Postgres real, uma pasta por módulo (+ support/)
+frontend/src/{app,components}/
+mcp-server/src/tools/
 ```
+
+Unitários ficam ao lado do código (`*.spec.ts`), nunca em `test/`.
+
+---
+
+## Comandos
+
+Node 22+ (`.nvmrc`). Rodar **da raiz** — `-w` seleciona o workspace.
+
+**Dois `.env`, não intercambiáveis:** o `.env` da raiz é lido pelo Docker Compose (`DATABASE_URL` → host `db`, que só existe na rede do Docker); `backend/.env` é lido por quem roda no host (→ `localhost:5432`). Rodar e2e, `prisma`, `seed`, `ingest` ou `eval:routing` exige `cp backend/.env.example backend/.env` **e** o Postgres de pé.
+
+```bash
+docker compose up -d --build          # sobe tudo (dev); db-setup é one-shot, "exited (0)" é o esperado
+docker compose down -v && docker compose up -d --build   # reset — apaga o volume do Postgres
+
+npm ci                                # instala os três workspaces
+npm run test     -w backend           # unitários (Jest)
+npm run test:e2e -w backend           # e2e (Postgres real, exige backend/.env)
+npm run test     -w frontend          # Vitest — não é Jest
+npm run test     -w mcp-server        # Jest em modo ESM
+
+npm run test     -w backend -- router.node.spec.ts   # teste único: tudo após -- vai pro runner
+npm run test     -w backend -- -t "nome do caso"
+npm run test:e2e -w backend -- test/integration/auth
+
+npm run lint -w backend               # eslint --fix   ·   npm run build -w <workspace>
+npx prettier --check "backend/**/*.ts"   # como o CI verifica (não há script na raiz)
+
+npm run seed   -w backend
+npm run ingest -w backend             # indexa o RAG (gasta cota de embeddings); sem isso, buscarConhecimento volta vazia
+npm run eval:routing -w backend       # golden set — exige GEMINI_API_KEY real, ~4min
+```
+
+Nenhum teste precisa de `GEMINI_API_KEY` (usam um `LLMProvider` fake). O CI (`.github/workflows/`) roda build dos três workspaces + imagens Docker, prettier/eslint/**commitlint**, e os testes contra `pgvector/pgvector:pg16` com `prisma migrate status` para pegar drift de schema.
 
 ---
 
@@ -120,7 +147,7 @@ A lógica de negócio pertence exclusivamente aos Services, acionados por Tools/
 3. Dividir o trabalho em passos pequenos e revisáveis
 4. Só então gerar código — nunca centenas de linhas sem planejamento
 
-Isso vale a cada implementação, não só uma vez no início da feature: antes de cada módulo, service, decorator etc., dizer **como** vai ser feito e **por quê** (a decisão de design por trás), mesmo que em poucas frases. Essa explicação inclui o impacto esperado em desempenho (queries N+1, índices necessários, número de idas ao banco, bloqueio do event loop) — não só justificar depois se algo for lento. Quando o desempenho for uma preocupação real, mitigar com boas práticas de arquitetura e system design já no desenho da solução (índices, paginação, transação só quando necessário, evitar query dentro de loop, cache quando fizer sentido) — não como retrabalho depois de identificado um gargalo.
+Vale a cada implementação, não só no início da feature: antes de cada módulo, service, decorator etc., dizer **como** e **por quê** (a decisão de design por trás), mesmo que em poucas frases. Isso inclui o impacto esperado em desempenho (N+1, índices, idas ao banco, bloqueio do event loop) — mitigado já no desenho da solução (índices, paginação, transação só quando necessário, evitar query dentro de loop, cache quando fizer sentido), não como retrabalho depois do gargalo aparecer.
 
 ---
 
@@ -143,13 +170,10 @@ Isso vale a cada implementação, não só uma vez no início da feature: antes 
 Nunca commitar direto na `main`.
 
 ```bash
-git checkout -b feat/nome-da-feature
-git checkout -b fix/nome-do-bug
-git checkout -b refactor/nome-do-modulo
-git checkout -b chore/nome-da-tarefa
+git checkout -b feat/nome-da-feature     # fix/ · refactor/ · chore/ · docs/
 ```
 
-Commits pequenos, atômicos e no padrão Conventional Commits (prefixo em inglês, descrição em português):
+Commits pequenos, atômicos e no padrão Conventional Commits (prefixo em inglês, descrição em português) — o `commitlint` valida isso no CI:
 
 ```
 feat: implementa tool registrarVenda no agente
@@ -160,15 +184,10 @@ fix: corrige valores negativos em calcularIndicadores
 
 ## Testes — TDD
 
-**Red → Green → Refactor.** Escrever o teste antes da implementação.
-
-```bash
-cd backend && npm run test        # unitários (Jest)
-cd backend && npm run test:e2e    # integração/e2e
-```
+**Red → Green → Refactor.** Escrever o teste antes da implementação (comandos acima).
 
 - **Unitários:** sem banco, sem rede — mockar repositórios/services (`*.spec.ts`, ao lado do código)
-- **Integração:** container PostgreSQL real, banco de teste isolado (`test/integration`)
+- **Integração:** PostgreSQL real, banco de teste isolado (`test/integration`)
 
 Toda tool (LangChain e MCP) deve ter teste unitário. Todo repositório/service deve ter teste de integração.
 
@@ -176,42 +195,26 @@ Toda tool (LangChain e MCP) deve ter teste unitário. Todo repositório/service 
 
 ## Decisões Não Negociáveis
 
-Estas decisões não devem mudar:
-
 - Backend: **NestJS** · TypeScript · Prisma
 - Agente: **LangGraph** + **LangChain** · protocolo de tool via **MCP** (servidor Node.js)
 - Frontend: **Next.js** · Vercel AI SDK
 - Banco de dados: **PostgreSQL + pgvector** · Docker obrigatório
-- Código: identificadores (variáveis, funções, tabelas) em **inglês**, por convenção técnica; documentação, comentários, commits e prompts em **português-BR**
+- Código: identificadores (variáveis, funções, tabelas) em **inglês**; documentação, comentários, commits e prompts em **português-BR**. A **tool é a costura** entre os dois: seu nome, sua description e os campos do seu schema são superfície de prompt — o LLM os lê para decidir o que chamar — e portanto vão em **português** (`registrarVenda`, `formaPagamento`). Ela traduz para inglês ao chamar o Service, que nunca vê a língua do usuário. Ver `CONTEXT.md` para o par de cada termo.
 - Lógica de negócio: **apenas nos Services** — nunca em prompts, nunca em nodes do agente
 
 ---
 
 ## Variáveis de Ambiente
 
-```
-GEMINI_API_KEY=
-DATABASE_URL=postgresql://user:password@db:5432/agentdb
-POSTGRES_USER=
-POSTGRES_PASSWORD=
-POSTGRES_DB=agentdb
-MCP_SERVER_URL=http://mcp-server:8001
-BACKEND_URL=http://localhost:3333
-FRONTEND_URL=http://localhost:3000
-JWT_SECRET=
-JWT_EXPIRES_IN=15m
-JWT_REFRESH_EXPIRES_IN=7d
-```
+Lista completa e comentada em `.env.example` (Docker) e `backend/.env.example` (host) — não duplicar aqui. O que não é óbvio:
+
+- `JWT_SECRET` e `JWT_REFRESH_SECRET` precisam ser **diferentes** — o backend se recusa a subir se forem iguais
+- `GEMINI_MODEL` (chat) é distinto de `GEMINI_EMBEDDING_MODEL` (RAG)
+- `NEXT_PUBLIC_API_URL` é inlined em build time pelo Next.js
+- `HOST_UID`/`HOST_GID` evitam arquivos com dono `root` nos bind mounts (não `UID`, que é readonly no bash)
 
 ---
 
 ## Marcos de Desenvolvimento
 
-Alinhados às fases descritas em `docs/ARCHITECTURE.md`:
-
-**Fase 0** · Fundação — Docker Compose, schema Prisma núcleo, migrations, seed, auth JWT
-**Fase 1** · CRUD + Dashboard — services e REST de produtos/clientes/vendas/financeiro
-**Fase 2** · Agente MVP — grafo LangGraph, tools sobre os Services, chat com streaming
-**Fase 3** · RAG + MCP — pgvector, ingestão, servidor MCP, sugestões proativas
-**Fase 4** · Multiagente — router + agentes Financeiro/Comercial/Analista, diferenciais avançados
-**Fase 5** · Robustez — testes, observabilidade, rate limit, README profissional
+Fases 0–5 (fundação → CRUD → agente MVP → RAG+MCP → multiagente → robustez) **todas entregues**; detalhe em `docs/ARCHITECTURE.md` §14. Conferir o código antes de "implementar" algo dessas fases — provavelmente já existe.
