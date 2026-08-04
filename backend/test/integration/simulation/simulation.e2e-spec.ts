@@ -58,6 +58,9 @@ describe('Simulation (e2e)', () => {
         businessId: businessIdA,
         description: 'Fixture despesa A',
         amount: 400,
+        // Explícito: a simulação projeta sobre Lucro, e Lucro só conta
+        // despesa paga. Depender do default aqui esconderia a premissa.
+        paid: true,
         createdAt: CREATED_AT,
       },
     });

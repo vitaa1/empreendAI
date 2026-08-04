@@ -98,7 +98,11 @@ model Expense {
   amount      Decimal   @db.Decimal(10, 2)
   category    String?
   dueDate     DateTime?
-  paid        Boolean   @default(false)
+  // Padrão pago: Despesa é dinheiro que saiu (regime de caixa, docs/adr/0001).
+  // Conta a Pagar — obrigação cujo dinheiro ainda não saiu — exige paid: false
+  // explícito. O default do banco acompanha o do service de propósito: quem
+  // insere por fora (seed, scripts) precisa cair na mesma regra.
+  paid        Boolean   @default(true)
   createdAt   DateTime  @default(now())
 
   @@index([businessId])

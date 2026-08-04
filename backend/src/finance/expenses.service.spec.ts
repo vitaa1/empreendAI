@@ -67,6 +67,52 @@ describe('ExpensesService', () => {
       };
       expect(createArgs.data.businessId).toBe(BUSINESS_ID);
     });
+
+    // Regime de caixa: "gastei" significa que o dinheiro saiu. Quem quer
+    // registrar Conta a Pagar informa paid: false explicitamente.
+    it('assume que a despesa já foi paga quando paid não é informado', async () => {
+      prisma.expense.create.mockResolvedValue({
+        id: 'exp-2',
+        businessId: BUSINESS_ID,
+        description: 'Gás',
+        amount: new Prisma.Decimal('120'),
+        category: null,
+        dueDate: null,
+        paid: true,
+        createdAt: new Date('2026-08-01T00:00:00.000Z'),
+      });
+
+      await service.create(BUSINESS_ID, { description: 'Gás', amount: 120 });
+
+      const createArgs = prisma.expense.create.mock.calls[0][0] as {
+        data: { paid: boolean };
+      };
+      expect(createArgs.data.paid).toBe(true);
+    });
+
+    it('respeita paid: false quando informado, para registrar conta a pagar', async () => {
+      prisma.expense.create.mockResolvedValue({
+        id: 'exp-3',
+        businessId: BUSINESS_ID,
+        description: 'Farinha a prazo',
+        amount: new Prisma.Decimal('200'),
+        category: null,
+        dueDate: null,
+        paid: false,
+        createdAt: new Date('2026-08-01T00:00:00.000Z'),
+      });
+
+      await service.create(BUSINESS_ID, {
+        description: 'Farinha a prazo',
+        amount: 200,
+        paid: false,
+      });
+
+      const createArgs = prisma.expense.create.mock.calls[0][0] as {
+        data: { paid: boolean };
+      };
+      expect(createArgs.data.paid).toBe(false);
+    });
   });
 
   describe('findAll', () => {

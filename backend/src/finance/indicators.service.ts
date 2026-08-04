@@ -53,8 +53,14 @@ export class IndicatorsService {
           where: period,
           _sum: { amount: true },
         }),
+        // Regime de caixa: só despesa paga entra no Lucro. Uma Conta a Pagar
+        // (paid: false) é obrigação assumida cujo dinheiro não saiu — contá-la
+        // devolveria ao usuário um "quanto sobrou" que não corresponde a
+        // dinheiro nenhum que ele possa contar. Ver docs/adr/0001.
+        // O filtro pega carona no índice (businessId, createdAt) já existente:
+        // é um predicado a mais no mesmo aggregate, não uma query nova.
         this.prisma.expense.aggregate({
-          where: period,
+          where: { ...period, paid: true },
           _sum: { amount: true },
         }),
       ]);
