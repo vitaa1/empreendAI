@@ -19,6 +19,7 @@ import { createRegistrarDespesaTool } from './registrar-despesa.tool';
 import { createRegistrarReceitaTool } from './registrar-receita.tool';
 import { createCalcularMetaTool } from './calcular-meta.tool';
 import { createDefinirMetaTool } from './definir-meta.tool';
+import { createEstornarVendaTool } from './estornar-venda.tool';
 import { createBuscarConhecimentoTool } from './buscar-conhecimento.tool';
 import { createSimularCenarioTool } from './simular-cenario.tool';
 import { McpToolsProvider } from './mcp-tools.provider';
@@ -31,6 +32,26 @@ const MCP_TOOL_NAMES: ReadonlySet<string> = new Set([
   'consulta_cep',
   'consulta_cnpj',
 ]);
+
+// Tools que gravam. Vive em código de produção, e não só no teste, porque é
+// daqui que sai a guarda de ROTAS_SOMENTE_LEITURA abaixo: uma tool de escrita
+// nova precisa ser registrada em UM lugar, e a violação falha no boot em vez de
+// depender de alguém lembrar de atualizar um spec.
+export const WRITE_TOOL_NAMES = new Set<string>([
+  'registrarVenda',
+  'estornarVenda',
+  'registrarDespesa',
+  'registrarReceita',
+  'definirMeta',
+]);
+
+// ANALYST é somente leitura por construção — é o que sustenta usá-lo como
+// fallback do router: uma falha de roteamento nunca grava dado errado.
+// GENERAL não tem tool nenhuma, então entra de graça.
+export const READ_ONLY_ROUTES: readonly AgentRoute[] = [
+  AgentRoute.ANALYST,
+  AgentRoute.GENERAL,
+];
 
 // Alocação de tools por especialista do grafo multiagente. Nomes repetidos
 // entre rotas são intencionais onde o domínio realmente se sobrepõe:
@@ -51,6 +72,7 @@ const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
     'consultarProdutos',
     'consultarClientes',
     'registrarVenda',
+    'estornarVenda',
     'consulta_cep',
     'consulta_cnpj',
   ],
@@ -69,6 +91,22 @@ const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
   // Fora do domínio do negócio: sem tool nenhuma, de propósito.
   [AgentRoute.GENERAL]: [],
 };
+
+// Roda no import do módulo, ou seja, no boot da aplicação: alocar uma tool de
+// escrita numa rota somente-leitura derruba o processo na subida, em vez de
+// virar dado gravado por engano depois de um erro de roteamento em produção.
+// Falhar aqui é preferível a confiar num teste que alguém pode esquecer de
+// atualizar ao adicionar a próxima tool de escrita.
+for (const route of READ_ONLY_ROUTES) {
+  const offenders = TOOLS_BY_ROUTE[route].filter((name) =>
+    WRITE_TOOL_NAMES.has(name),
+  );
+  if (offenders.length > 0) {
+    throw new Error(
+      `Rota somente-leitura ${route} recebeu tool(s) de escrita: ${offenders.join(', ')}`,
+    );
+  }
+}
 
 @Injectable()
 export class ToolsProvider {
@@ -97,6 +135,7 @@ export class ToolsProvider {
       createConsultarProdutosTool(this.productsService),
       createConsultarClientesTool(this.customersService),
       createRegistrarVendaTool(this.salesService),
+      createEstornarVendaTool(this.salesService),
       createRegistrarDespesaTool(this.expensesService),
       createRegistrarReceitaTool(this.otherRevenuesService),
       createCalcularMetaTool(this.goalsService),

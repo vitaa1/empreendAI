@@ -11,7 +11,11 @@ import { OtherRevenuesService } from '../../finance/other-revenues.service';
 import { RagService } from '../../rag/rag.service';
 import { SimulationService } from '../../simulation/simulation.service';
 import { McpToolsProvider } from './mcp-tools.provider';
-import { ToolsProvider } from './tools.provider';
+import {
+  READ_ONLY_ROUTES,
+  ToolsProvider,
+  WRITE_TOOL_NAMES,
+} from './tools.provider';
 
 const LOCAL_TOOL_NAMES = [
   'consultarIndicadores',
@@ -19,6 +23,7 @@ const LOCAL_TOOL_NAMES = [
   'consultarProdutos',
   'consultarClientes',
   'registrarVenda',
+  'estornarVenda',
   'registrarDespesa',
   'registrarReceita',
   'calcularMeta',
@@ -128,6 +133,7 @@ describe('ToolsProvider', () => {
         'consultarProdutos',
         'consultarClientes',
         'registrarVenda',
+        'estornarVenda',
         'consulta_cep',
         'consulta_cnpj',
       ]);
@@ -150,16 +156,10 @@ describe('ToolsProvider', () => {
         'buscarConhecimento',
         'simularCenario',
       ]);
-      // Lista explícita em vez do prefixo "registrar": definirMeta escreve e
-      // não começa com registrar — passaria por baixo da checagem antiga.
-      // Toda tool de escrita nova precisa entrar aqui.
-      const WRITE_TOOLS = [
-        'registrarVenda',
-        'registrarDespesa',
-        'registrarReceita',
-        'definirMeta',
-      ];
-      expect(tools.filter((t) => WRITE_TOOLS.includes(t.name))).toEqual([]);
+      // Usa a MESMA lista do código de produção: se uma tool de escrita nova
+      // for esquecida lá, ela também some daqui — por isso a garantia forte é
+      // a guarda de boot em tools.provider.ts, não este teste.
+      expect(tools.filter((t) => WRITE_TOOL_NAMES.has(t.name))).toEqual([]);
     });
 
     it('não dá nenhuma tool ao Geral', async () => {
@@ -238,8 +238,28 @@ describe('ToolsProvider', () => {
         'consultarProdutos',
         'consultarClientes',
         'registrarVenda',
+        'estornarVenda',
       ]);
       expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  // A garantia de verdade da invariante: violá-la derruba o boot, não espera
+  // alguém rodar o teste certo.
+  describe('guarda de rotas somente-leitura', () => {
+    it('mantém toda tool de escrita fora das rotas somente-leitura', async () => {
+      const byRoute = await providerWithFullCatalog().buildByRoute();
+
+      for (const route of READ_ONLY_ROUTES) {
+        const offenders = byRoute[route].filter((t) =>
+          WRITE_TOOL_NAMES.has(t.name),
+        );
+        expect(offenders).toEqual([]);
+      }
+    });
+
+    it('conhece estornarVenda como tool de escrita', () => {
+      expect(WRITE_TOOL_NAMES.has('estornarVenda')).toBe(true);
     });
   });
 });

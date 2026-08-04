@@ -24,7 +24,11 @@ describe('SalesService', () => {
   beforeEach(async () => {
     tx = {
       customer: { findFirst: jest.fn() },
-      product: { findMany: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+      product: {
+        findMany: jest.fn(),
+        updateMany: jest.fn(),
+        update: jest.fn(),
+      },
       sale: { create: jest.fn() },
       saleItem: { findFirst: jest.fn(), updateMany: jest.fn() },
       reversal: { create: jest.fn() },

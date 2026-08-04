@@ -52,34 +52,34 @@ export class IndicatorsService {
       expensesAggregate,
       reversalsAggregate,
     ] = await Promise.all([
-        this.prisma.sale.aggregate({ where: period, _sum: { total: true } }),
-        this.prisma.otherRevenue.aggregate({
-          where: period,
-          _sum: { amount: true },
-        }),
-        // Regime de caixa: só despesa paga entra no Lucro. Uma Conta a Pagar
-        // (paid: false) é obrigação assumida cujo dinheiro não saiu — contá-la
-        // devolveria ao usuário um "quanto sobrou" que não corresponde a
-        // dinheiro nenhum que ele possa contar. Ver docs/adr/0001.
-        // O filtro pega carona no índice (businessId, createdAt) já existente:
-        // é um predicado a mais no mesmo aggregate, não uma query nova.
-        this.prisma.expense.aggregate({
-          where: { ...period, paid: true },
-          _sum: { amount: true },
-        }),
-        // Estorno é retroativo: reduz o faturamento do mês da venda original.
-        // Por isso o filtro é `attributedAt`, não `createdAt` — usar a data em
-        // que o erro foi percebido jogaria a correção no mês errado.
-        // `businessId` e `amount` são denormalizados no Reversal justamente
-        // para esta agregação sair sem JOIN até Sale. Ver docs/adr/0002.
-        this.prisma.reversal.aggregate({
-          where: {
-            businessId,
-            attributedAt: { gte: start, lt: end },
-          },
-          _sum: { amount: true },
-        }),
-      ]);
+      this.prisma.sale.aggregate({ where: period, _sum: { total: true } }),
+      this.prisma.otherRevenue.aggregate({
+        where: period,
+        _sum: { amount: true },
+      }),
+      // Regime de caixa: só despesa paga entra no Lucro. Uma Conta a Pagar
+      // (paid: false) é obrigação assumida cujo dinheiro não saiu — contá-la
+      // devolveria ao usuário um "quanto sobrou" que não corresponde a
+      // dinheiro nenhum que ele possa contar. Ver docs/adr/0001.
+      // O filtro pega carona no índice (businessId, createdAt) já existente:
+      // é um predicado a mais no mesmo aggregate, não uma query nova.
+      this.prisma.expense.aggregate({
+        where: { ...period, paid: true },
+        _sum: { amount: true },
+      }),
+      // Estorno é retroativo: reduz o faturamento do mês da venda original.
+      // Por isso o filtro é `attributedAt`, não `createdAt` — usar a data em
+      // que o erro foi percebido jogaria a correção no mês errado.
+      // `businessId` e `amount` são denormalizados no Reversal justamente
+      // para esta agregação sair sem JOIN até Sale. Ver docs/adr/0002.
+      this.prisma.reversal.aggregate({
+        where: {
+          businessId,
+          attributedAt: { gte: start, lt: end },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
 
     // Piso em zero é defensivo e, pelo invariante, inalcançável: todo estorno
     // é limitado pela quantidade do item que vendeu, e herda a data da própria
