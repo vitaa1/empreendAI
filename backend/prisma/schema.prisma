@@ -36,6 +36,7 @@ model Business {
   expenses      Expense[]
   otherRevenues OtherRevenue[]
   goals         Goal[]
+  reversals     Reversal[]
   conversations Conversation[]
 }
 
@@ -89,6 +90,39 @@ model SaleItem {
   product   Product @relation(fields: [productId], references: [id])
   quantity  Int
   unitPrice Decimal @db.Decimal(10, 2)
+
+  // Quanto deste item já foi estornado. Existe como contador para permitir a
+  // guarda atômica do estorno — `updateMany` condicional, mesmo padrão da
+  // baixa de estoque em sales.service.ts. Sem ela, validar "não estornar mais
+  // do que foi vendido" seria SELECT da soma + INSERT, com corrida no meio.
+  reversedQuantity Int        @default(0)
+  reversals        Reversal[]
+}
+
+// Declaração de que uma Venda registrou mais do que de fato aconteceu — erro
+// de quem registrou, não desfazimento de negócio válido. Ver CONTEXT.md (termo
+// "Estorno") e docs/adr/0002-estorno-parcial-retroativo.md.
+model Reversal {
+  id         String   @id @default(uuid())
+  // Denormalizado de propósito: permite agregar estornos por período direto,
+  // sem JOIN até Sale em toda consulta financeira. Ver indicators.service.ts.
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  saleItemId String
+  saleItem   SaleItem @relation(fields: [saleItemId], references: [id])
+  quantity   Int
+  // quantity × unitPrice congelado do item, também denormalizado para a
+  // agregação não precisar do JOIN.
+  amount     Decimal  @db.Decimal(10, 2)
+  // Duas datas, de propósito: attributedAt é o mês que o estorno CORRIGE (o da
+  // venda original), createdAt é quando alguém percebeu o erro. Confundi-las
+  // quebraria a retroatividade que a ADR 0002 define.
+  attributedAt DateTime
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([businessId, attributedAt])
+  @@index([saleItemId])
 }
 
 model Expense {

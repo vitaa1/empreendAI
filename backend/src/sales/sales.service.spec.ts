@@ -11,8 +11,10 @@ describe('SalesService', () => {
   let service: SalesService;
   let tx: {
     customer: { findFirst: jest.Mock };
-    product: { findMany: jest.Mock; updateMany: jest.Mock };
+    product: { findMany: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
     sale: { create: jest.Mock };
+    saleItem: { findFirst: jest.Mock; updateMany: jest.Mock };
+    reversal: { create: jest.Mock };
   };
   let prisma: {
     $transaction: jest.Mock;
@@ -22,8 +24,14 @@ describe('SalesService', () => {
   beforeEach(async () => {
     tx = {
       customer: { findFirst: jest.fn() },
-      product: { findMany: jest.fn(), updateMany: jest.fn() },
+      product: {
+        findMany: jest.fn(),
+        updateMany: jest.fn(),
+        update: jest.fn(),
+      },
       sale: { create: jest.fn() },
+      saleItem: { findFirst: jest.fn(), updateMany: jest.fn() },
+      reversal: { create: jest.fn() },
     };
 
     prisma = {
@@ -68,6 +76,7 @@ describe('SalesService', () => {
             id: 'item-1',
             productId: 'prod-1',
             quantity: 2,
+            reversedQuantity: 0,
             unitPrice: new Prisma.Decimal('10'),
             product: { name: 'Produto A' },
           },
@@ -75,6 +84,7 @@ describe('SalesService', () => {
             id: 'item-2',
             productId: 'prod-2',
             quantity: 1,
+            reversedQuantity: 0,
             unitPrice: new Prisma.Decimal('5'),
             product: { name: 'Produto B' },
           },
@@ -96,6 +106,7 @@ describe('SalesService', () => {
           productId: 'prod-1',
           productName: 'Produto A',
           quantity: 2,
+          reversedQuantity: 0,
           unitPrice: 10,
         },
         {
@@ -103,6 +114,7 @@ describe('SalesService', () => {
           productId: 'prod-2',
           productName: 'Produto B',
           quantity: 1,
+          reversedQuantity: 0,
           unitPrice: 5,
         },
       ]);
@@ -189,6 +201,7 @@ describe('SalesService', () => {
             id: 'item-1',
             productId: 'prod-1',
             quantity: 1,
+            reversedQuantity: 0,
             unitPrice: new Prisma.Decimal('10'),
             product: { name: 'Produto A' },
           },
@@ -276,6 +289,163 @@ describe('SalesService', () => {
 
       expect(result.id).toBe('sale-1');
       expect(result.total).toBe(25);
+    });
+  });
+
+  describe('reverseItem', () => {
+    const saleItem = {
+      id: 'item-1',
+      saleId: 'sale-1',
+      productId: 'prod-1',
+      quantity: 3,
+      reversedQuantity: 0,
+      unitPrice: new Prisma.Decimal('25'),
+      sale: {
+        id: 'sale-1',
+        businessId: BUSINESS_ID,
+        createdAt: new Date('2026-07-10T12:00:00.000Z'),
+      },
+    };
+
+    it('devolve o estoque e grava o estorno atribuído ao mês da venda original', async () => {
+      tx.saleItem.findFirst.mockResolvedValue(saleItem);
+      tx.saleItem.updateMany.mockResolvedValue({ count: 1 });
+      tx.reversal.create.mockResolvedValue({ id: 'rev-1' });
+
+      await service.reverseItem(BUSINESS_ID, 'item-1', 1, 'errei a quantidade');
+
+      expect(tx.product.update).toHaveBeenCalledWith({
+        where: { id: 'prod-1' },
+        data: { stock: { increment: 1 } },
+      });
+
+      const createArgs = tx.reversal.create.mock.calls[0][0] as {
+        data: {
+          businessId: string;
+          saleItemId: string;
+          quantity: number;
+          amount: Prisma.Decimal;
+          attributedAt: Date;
+          reason?: string;
+        };
+      };
+      expect(createArgs.data.businessId).toBe(BUSINESS_ID);
+      expect(createArgs.data.quantity).toBe(1);
+      expect(Number(createArgs.data.amount)).toBe(25);
+      expect(createArgs.data.reason).toBe('errei a quantidade');
+      // O que sustenta a retroatividade da ADR 0002: o estorno corrige o mês
+      // da VENDA, não o mês em que o erro foi percebido.
+      expect(createArgs.data.attributedAt).toEqual(saleItem.sale.createdAt);
+    });
+
+    // Guarda atômica: a condição é reavaliada no UPDATE, então dois estornos
+    // simultâneos do mesmo item não passam os dois.
+    it('protege a quantidade com updateMany condicional, não com leitura prévia', async () => {
+      tx.saleItem.findFirst.mockResolvedValue(saleItem);
+      tx.saleItem.updateMany.mockResolvedValue({ count: 1 });
+      tx.reversal.create.mockResolvedValue({ id: 'rev-1' });
+
+      await service.reverseItem(BUSINESS_ID, 'item-1', 2);
+
+      const args = tx.saleItem.updateMany.mock.calls[0][0] as {
+        where: { id: string; reversedQuantity: { lte: number } };
+        data: { reversedQuantity: { increment: number } };
+      };
+      expect(args.where.id).toBe('item-1');
+      expect(args.where.reversedQuantity.lte).toBe(1); // quantity 3 - 2
+      expect(args.data.reversedQuantity.increment).toBe(2);
+    });
+
+    it('recusa estornar mais do que resta, sem devolver estoque', async () => {
+      tx.saleItem.findFirst.mockResolvedValue(saleItem);
+      tx.saleItem.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.reverseItem(BUSINESS_ID, 'item-1', 3),
+      ).rejects.toThrow(ConflictException);
+
+      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(tx.reversal.create).not.toHaveBeenCalled();
+    });
+
+    it('recusa item de outro tenant', async () => {
+      tx.saleItem.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.reverseItem('outro-negocio', 'item-1', 1),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(tx.saleItem.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('recusa motivo acima do limite, sem tocar no banco', async () => {
+      await expect(
+        service.reverseItem(BUSINESS_ID, 'item-1', 1, 'x'.repeat(256)),
+      ).rejects.toThrow();
+      expect(tx.saleItem.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('recusa quantidade zero ou negativa', async () => {
+      await expect(
+        service.reverseItem(BUSINESS_ID, 'item-1', 0),
+      ).rejects.toThrow();
+      expect(tx.saleItem.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
+  // A Venda é imutável: `total` continua sendo o valor original registrado.
+  // O estorno aparece ao lado, nunca reescrevendo o histórico.
+  describe('toDto com estorno', () => {
+    it('mantém o total original e expõe o estornado e o líquido', async () => {
+      prisma.sale.findFirst.mockResolvedValue({
+        id: 'sale-1',
+        customerId: null,
+        total: new Prisma.Decimal('75'),
+        paymentType: PaymentType.CASH,
+        createdAt: new Date('2026-07-21T00:00:00.000Z'),
+        items: [
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            product: { name: 'Bolo' },
+            quantity: 3,
+            reversedQuantity: 1,
+            unitPrice: new Prisma.Decimal('25'),
+          },
+        ],
+      });
+
+      const result = await service.findOne(BUSINESS_ID, 'sale-1');
+
+      expect(result.total).toBe(75);
+      expect(result.reversedAmount).toBe(25);
+      expect(result.netTotal).toBe(50);
+      expect(result.items[0].reversedQuantity).toBe(1);
+    });
+
+    it('devolve estornado zero e líquido igual ao total quando não houve estorno', async () => {
+      prisma.sale.findFirst.mockResolvedValue({
+        id: 'sale-2',
+        customerId: null,
+        total: new Prisma.Decimal('50'),
+        paymentType: PaymentType.CASH,
+        createdAt: new Date('2026-07-21T00:00:00.000Z'),
+        items: [
+          {
+            id: 'item-2',
+            productId: 'prod-1',
+            product: { name: 'Bolo' },
+            quantity: 2,
+            reversedQuantity: 0,
+            unitPrice: new Prisma.Decimal('25'),
+          },
+        ],
+      });
+
+      const result = await service.findOne(BUSINESS_ID, 'sale-2');
+
+      expect(result.reversedAmount).toBe(0);
+      expect(result.netTotal).toBe(50);
     });
   });
 });

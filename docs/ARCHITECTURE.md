@@ -301,6 +301,7 @@ Conjunto MVP:
 | `consultarClientes`    | filtro                                     | clientes                                                      |
 | `consultarIndicadores` | mês                                        | faturamento, despesa, lucro, margem                           |
 | `registrarVenda`       | itens[], clienteId?, pagamento             | venda criada (baixa estoque)                                  |
+| `estornarVenda`        | itemVendaId, quantidade, motivo?           | estorno (devolve estoque, retroage ao mês da venda)           |
 | `registrarDespesa`     | descrição, valor, categoria                | despesa                                                       |
 | `registrarReceita`     | descrição, valor                           | outra receita (não-venda)                                     |
 | `definirMeta`          | mês, metaFaturamento                       | meta gravada para o mês                                       |
@@ -314,7 +315,7 @@ Conjunto MVP:
 | Rota      | Tools                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `definirMeta`, `buscarConhecimento`    |
-| `SALES`   | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj`         |
+| `SALES`   | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `estornarVenda`, `consulta_cep`, `consulta_cnpj` |
 | `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento`, `simularCenario` |
 | `GENERAL` | —                                                                                                                      |
 

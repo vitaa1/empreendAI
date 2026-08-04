@@ -1,10 +1,8 @@
 ---
-status: accepted — ainda não implementado
+status: accepted — vigente no código
 ---
 
 # Estorno é parcial e retroage ao mês da venda original
-
-> **Decisão registrada, comportamento ainda não construído.** Não existe Estorno no código: `SalesService` só tem `create`, `findAll` e `findOne`, e uma venda registrada hoje não tem correção possível. Este documento descreve o que foi decidido, não o que o código faz.
 
 Venda é lançamento imutável. A única correção possível é o **Estorno**: uma declaração de que a venda registrou mais do que aconteceu, incidindo sobre a quantidade de um item, devolvendo o estoque e retirando o valor do Faturamento **do mês da venda original** — não do mês em que o erro foi percebido.
 
