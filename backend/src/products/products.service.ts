@@ -6,6 +6,7 @@ import {
 import { Prisma, Product } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginatedResult } from '../common/pagination.interface';
+import { PRISMA_FOREIGN_KEY_VIOLATION } from '../common/prisma-error-codes';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { ListProductsQueryDto } from './dto/list-products-query.dto';
@@ -19,8 +20,6 @@ export interface ProductDto {
   supplier: string | null;
   code: string | null;
 }
-
-const PRISMA_FOREIGN_KEY_VIOLATION = 'P2003';
 
 @Injectable()
 export class ProductsService {

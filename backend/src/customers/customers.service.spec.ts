@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { CustomersService } from './customers.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -172,6 +173,20 @@ describe('CustomersService', () => {
         NotFoundException,
       );
       expect(prisma.customer.delete).not.toHaveBeenCalled();
+    });
+
+    it('lança ConflictException quando o cliente possui vendas (FK violation)', async () => {
+      prisma.customer.findFirst.mockResolvedValue({ id: 'cust-1' });
+      prisma.customer.delete.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('violates foreign key', {
+          code: 'P2003',
+          clientVersion: '6.19.3',
+        }),
+      );
+
+      await expect(service.remove(BUSINESS_ID, 'cust-1')).rejects.toThrow(
+        ConflictException,
+      );
     });
 
     it('remove o cliente quando pertence ao tenant', async () => {

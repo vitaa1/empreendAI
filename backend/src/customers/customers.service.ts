@@ -1,7 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Customer, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginatedResult } from '../common/pagination.interface';
+import { PRISMA_FOREIGN_KEY_VIOLATION } from '../common/prisma-error-codes';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { ListCustomersQueryDto } from './dto/list-customers-query.dto';
@@ -92,7 +97,19 @@ export class CustomersService {
 
   async remove(businessId: string, id: string): Promise<void> {
     await this.assertOwnership(businessId, id);
-    await this.prisma.customer.delete({ where: { id } });
+    try {
+      await this.prisma.customer.delete({ where: { id } });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === PRISMA_FOREIGN_KEY_VIOLATION
+      ) {
+        throw new ConflictException(
+          'Cliente possui vendas registradas, não pode ser removido',
+        );
+      }
+      throw error;
+    }
   }
 
   private async assertOwnership(businessId: string, id: string) {
