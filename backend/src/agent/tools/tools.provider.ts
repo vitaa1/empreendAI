@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AgentRoute } from '@prisma/client';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { IndicatorsService } from '../../finance/indicators.service';
+import { GoalsService } from '../../finance/goals.service';
 import { SalesService } from '../../sales/sales.service';
 import { ProductsService } from '../../products/products.service';
 import { CustomersService } from '../../customers/customers.service';
@@ -17,6 +18,7 @@ import { createRegistrarVendaTool } from './registrar-venda.tool';
 import { createRegistrarDespesaTool } from './registrar-despesa.tool';
 import { createRegistrarReceitaTool } from './registrar-receita.tool';
 import { createCalcularMetaTool } from './calcular-meta.tool';
+import { createDefinirMetaTool } from './definir-meta.tool';
 import { createBuscarConhecimentoTool } from './buscar-conhecimento.tool';
 import { createSimularCenarioTool } from './simular-cenario.tool';
 import { McpToolsProvider } from './mcp-tools.provider';
@@ -39,6 +41,9 @@ const TOOLS_BY_ROUTE: Record<AgentRoute, readonly string[]> = {
     'registrarDespesa',
     'registrarReceita',
     'calcularMeta',
+    // definirMeta escreve, então vive só aqui: pôr uma tool de escrita no
+    // ANALYST quebraria a invariante que sustenta o fallback do router.
+    'definirMeta',
     'buscarConhecimento',
   ],
   [AgentRoute.SALES]: [
@@ -71,6 +76,7 @@ export class ToolsProvider {
 
   constructor(
     private readonly indicatorsService: IndicatorsService,
+    private readonly goalsService: GoalsService,
     private readonly salesService: SalesService,
     private readonly productsService: ProductsService,
     private readonly customersService: CustomersService,
@@ -93,7 +99,8 @@ export class ToolsProvider {
       createRegistrarVendaTool(this.salesService),
       createRegistrarDespesaTool(this.expensesService),
       createRegistrarReceitaTool(this.otherRevenuesService),
-      createCalcularMetaTool(this.indicatorsService),
+      createCalcularMetaTool(this.goalsService),
+      createDefinirMetaTool(this.goalsService),
       createBuscarConhecimentoTool(this.ragService),
       createSimularCenarioTool(this.simulationService),
     ];

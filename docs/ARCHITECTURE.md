@@ -302,8 +302,9 @@ Conjunto MVP:
 | `consultarIndicadores` | mês                                        | faturamento, despesa, lucro, margem                           |
 | `registrarVenda`       | itens[], clienteId?, pagamento             | venda criada (baixa estoque)                                  |
 | `registrarDespesa`     | descrição, valor, categoria                | despesa                                                       |
-| `registrarReceita`     | descrição, valor                           | receita                                                       |
-| `calcularMeta`         | metaFaturamento                            | quanto falta / projeção                                       |
+| `registrarReceita`     | descrição, valor                           | outra receita (não-venda)                                     |
+| `definirMeta`          | mês, metaFaturamento                       | meta gravada para o mês                                       |
+| `calcularMeta`         | mês                                        | quanto falta, ou `defined: false` se não há meta              |
 | `simularCenario`       | mês, variação de preço e/ou de despesa (%) | faturamento/despesa/lucro/margem base vs. projetado, premissa |
 
 `[Fase 2+]` `cadastrarProduto`, `gerarRelatorio`, `calcularMargem` (pode ser derivado de `consultarIndicadores`).
@@ -312,7 +313,7 @@ Conjunto MVP:
 
 | Rota      | Tools                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `buscarConhecimento`                   |
+| `FINANCE` | `consultarIndicadores`, `registrarDespesa`, `registrarReceita`, `calcularMeta`, `definirMeta`, `buscarConhecimento`    |
 | `SALES`   | `consultarVendas`, `consultarProdutos`, `consultarClientes`, `registrarVenda`, `consulta_cep`, `consulta_cnpj`         |
 | `ANALYST` | `consultarIndicadores`, `consultarVendas`, `consultarProdutos`, `calcularMeta`, `buscarConhecimento`, `simularCenario` |
 | `GENERAL` | —                                                                                                                      |

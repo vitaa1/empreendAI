@@ -1,10 +1,11 @@
-import { IndicatorsService } from '../../finance/indicators.service';
+import { GoalsService } from '../../finance/goals.service';
 import { createCalcularMetaTool } from './calcular-meta.tool';
 
 describe('createCalcularMetaTool', () => {
-  const buildIndicatorsService = () =>
+  const buildGoalsService = () =>
     ({
-      calculateGoalProgress: jest.fn().mockResolvedValue({
+      getProgress: jest.fn().mockResolvedValue({
+        defined: true,
         month: '2026-07',
         targetRevenue: 1000,
         grossRevenue: 600,
@@ -12,80 +13,81 @@ describe('createCalcularMetaTool', () => {
         remainingToTarget: 400,
         achieved: false,
       }),
-    }) as unknown as IndicatorsService;
+    }) as unknown as GoalsService;
 
-  it('chama o IndicatorsService com o businessId do config e os dados traduzidos do português', async () => {
-    const indicatorsService = buildIndicatorsService();
-    const tool = createCalcularMetaTool(indicatorsService);
+  it('consulta a meta persistida do mês, sem receber o valor da meta como argumento', async () => {
+    const goalsService = buildGoalsService();
+    const tool = createCalcularMetaTool(goalsService);
 
     const result = await tool.invoke(
-      { mes: '2026-07', metaFaturamento: 1000 },
+      { mes: '2026-07' },
       { configurable: { businessId: 'biz-1' } },
     );
 
-    expect(indicatorsService.calculateGoalProgress).toHaveBeenCalledWith(
-      'biz-1',
-      '2026-07',
-      1000,
-    );
+    expect(goalsService.getProgress).toHaveBeenCalledWith('biz-1', '2026-07');
     expect(result).toEqual(
       expect.objectContaining({ progressPercentage: 60, achieved: false }),
     );
   });
 
-  it('lança erro quando businessId não está presente no config', async () => {
-    const indicatorsService = buildIndicatorsService();
-    const tool = createCalcularMetaTool(indicatorsService);
+  // O ponto da mudança: sem meta definida o agente precisa perguntar, não
+  // deduzir um valor do que foi dito antes na conversa.
+  it('devolve defined: false quando não há meta definida para o mês', async () => {
+    const goalsService = {
+      getProgress: jest
+        .fn()
+        .mockResolvedValue({ defined: false, month: '2026-07' }),
+    } as unknown as GoalsService;
+    const tool = createCalcularMetaTool(goalsService);
 
-    await expect(
-      tool.invoke({ mes: '2026-07', metaFaturamento: 1000 }, {}),
-    ).rejects.toThrow('businessId ausente');
-    expect(indicatorsService.calculateGoalProgress).not.toHaveBeenCalled();
+    const result = await tool.invoke(
+      { mes: '2026-07' },
+      { configurable: { businessId: 'biz-1' } },
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({ defined: false, month: '2026-07' }),
+    );
+  });
+
+  it('lança erro quando businessId não está presente no config', async () => {
+    const goalsService = buildGoalsService();
+    const tool = createCalcularMetaTool(goalsService);
+
+    await expect(tool.invoke({ mes: '2026-07' }, {})).rejects.toThrow(
+      'businessId ausente',
+    );
+    expect(goalsService.getProgress).not.toHaveBeenCalled();
   });
 
   it('rejeita mês em formato inválido (ex.: invertido ou fora do calendário)', async () => {
-    const indicatorsService = buildIndicatorsService();
-    const tool = createCalcularMetaTool(indicatorsService);
+    const goalsService = buildGoalsService();
+    const tool = createCalcularMetaTool(goalsService);
 
     await expect(
       tool.invoke(
-        { mes: '07-2026', metaFaturamento: 1000 },
+        { mes: '07-2026' },
         { configurable: { businessId: 'biz-1' } },
       ),
     ).rejects.toThrow();
     await expect(
       tool.invoke(
-        { mes: '2026-13', metaFaturamento: 1000 },
+        { mes: '2026-13' },
         { configurable: { businessId: 'biz-1' } },
       ),
     ).rejects.toThrow();
-    expect(indicatorsService.calculateGoalProgress).not.toHaveBeenCalled();
-  });
-
-  it('rejeita metaFaturamento zero ou negativa', async () => {
-    const indicatorsService = buildIndicatorsService();
-    const tool = createCalcularMetaTool(indicatorsService);
-
-    await expect(
-      tool.invoke(
-        { mes: '2026-07', metaFaturamento: 0 },
-        { configurable: { businessId: 'biz-1' } },
-      ),
-    ).rejects.toThrow();
-    expect(indicatorsService.calculateGoalProgress).not.toHaveBeenCalled();
+    expect(goalsService.getProgress).not.toHaveBeenCalled();
   });
 
   it('genericiza erro que não seja uma HttpException curada', async () => {
-    const indicatorsService = {
-      calculateGoalProgress: jest
-        .fn()
-        .mockRejectedValue(new Error('conexão perdida')),
-    } as unknown as IndicatorsService;
-    const tool = createCalcularMetaTool(indicatorsService);
+    const goalsService = {
+      getProgress: jest.fn().mockRejectedValue(new Error('conexão perdida')),
+    } as unknown as GoalsService;
+    const tool = createCalcularMetaTool(goalsService);
 
     await expect(
       tool.invoke(
-        { mes: '2026-07', metaFaturamento: 1000 },
+        { mes: '2026-07' },
         { configurable: { businessId: 'biz-1' } },
       ),
     ).rejects.toThrow('Não foi possível completar a ação.');

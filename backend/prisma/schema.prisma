@@ -35,6 +35,7 @@ model Business {
   sales         Sale[]
   expenses      Expense[]
   otherRevenues OtherRevenue[]
+  goals         Goal[]
   conversations Conversation[]
 }
 
@@ -123,6 +124,29 @@ model OtherRevenue {
 
   @@index([businessId])
   @@index([businessId, createdAt])
+}
+
+// Faturamento que o dono do negócio quer atingir num mês. Pertence ao Negócio
+// — antes desta tabela, a Meta só existia na transcrição da conversa, ou seja,
+// era estado de negócio guardado pelo LLM. Ver CONTEXT.md, termo "Meta".
+//
+// `month` é String "YYYY-MM" porque é o vocabulário que o sistema inteiro já
+// usa (monthSchema, IndicatorsQueryDto). Guardar Date obrigaria a fixar uma
+// convenção de dia/timezone e converter em toda fronteira, sem ganho: a Meta é
+// sempre buscada por mês exato, nunca por intervalo.
+model Goal {
+  id            String   @id @default(uuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id])
+  month         String
+  targetRevenue Decimal  @db.Decimal(10, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Garante uma Meta por mês no banco e permite upsert atômico — sem esta
+  // constraint, definir meta seria SELECT + INSERT/UPDATE, com corrida no meio.
+  // O índice que ela cria também serve à leitura, sempre pelas duas colunas.
+  @@unique([businessId, month])
 }
 
 // ---- Agente (IA) ----
