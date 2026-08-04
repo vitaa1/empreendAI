@@ -1,4 +1,10 @@
+---
+status: accepted — ainda não implementado
+---
+
 # Despesa entra no resultado em regime de caixa
+
+> **Decisão registrada, comportamento ainda não construído.** Hoje os indicadores somam todas as despesas do período, pagas ou não. Este documento descreve o que foi decidido, não o que o código faz.
 
 Os indicadores financeiros (Lucro, Margem) contam **apenas despesas pagas**, no mês em que foram registradas. Uma obrigação assumida e ainda não paga é uma Conta a Pagar: aparece com vencimento, mas não derruba o Lucro.
 

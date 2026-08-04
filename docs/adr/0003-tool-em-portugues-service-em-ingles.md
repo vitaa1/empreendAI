@@ -1,3 +1,7 @@
+---
+status: accepted — vigente no código
+---
+
 # A tool fala português; o Service, inglês
 
 O projeto exige identificadores em inglês, mas as tools do agente se chamam `registrarVenda`, `consultarIndicadores`, `buscarConhecimento`, e seus schemas usam `clienteId`, `formaPagamento`, `quantidade`. Isso é deliberado, não dívida.

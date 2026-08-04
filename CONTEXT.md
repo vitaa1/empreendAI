@@ -4,6 +4,8 @@ Gestão financeira e comercial de um microempreendedor brasileiro, operada por c
 
 O domínio é falado em duas línguas de propósito: o microempreendedor e o LLM falam **português**; o código fala **inglês**. Cada entrada abaixo traz os dois.
 
+> Quatro identificadores citados aqui — `OtherRevenue`, `Reversal`, `Goal` e a Despesa em regime de caixa — são **alvo, não estado atual**: a decisão está tomada (ver `docs/adr/`) e o código ainda não a reflete. Hoje existem `Revenue` (com o significado de Outra Receita), nenhuma forma de estornar uma venda e nenhuma Meta persistida.
+
 ## Language
 
 ### Quem usa
