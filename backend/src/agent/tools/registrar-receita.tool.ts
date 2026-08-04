@@ -1,6 +1,6 @@
 import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
-import { RevenuesService } from '../../finance/revenues.service';
+import { OtherRevenuesService } from '../../finance/other-revenues.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
 import { runToolSafely } from './tool-error-handler';
 
@@ -9,7 +9,9 @@ const schema = z.object({
   valor: z.number().min(0).describe('Valor da receita'),
 });
 
-export function createRegistrarReceitaTool(revenuesService: RevenuesService) {
+export function createRegistrarReceitaTool(
+  otherRevenuesService: OtherRevenuesService,
+) {
   return tool(
     async (
       input: z.infer<typeof schema>,
@@ -17,7 +19,7 @@ export function createRegistrarReceitaTool(revenuesService: RevenuesService) {
     ) => {
       const businessId = getBusinessId(config);
       return runToolSafely(() =>
-        revenuesService.create(businessId, {
+        otherRevenuesService.create(businessId, {
           description: input.descricao,
           amount: input.valor,
         }),

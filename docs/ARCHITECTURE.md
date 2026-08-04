@@ -113,14 +113,14 @@ model User {
 model Business {
   id         String   @id @default(uuid())
   name       String
-  cnpj       String?
-  owner      User     @relation(fields: [ownerId], references: [id])
-  ownerId    String   @unique
-  products   Product[]
-  customers  Customer[]
-  sales      Sale[]
-  expenses   Expense[]
-  revenues   Revenue[]
+  cnpj          String?
+  owner         User     @relation(fields: [ownerId], references: [id])
+  ownerId       String   @unique
+  products      Product[]
+  customers     Customer[]
+  sales         Sale[]
+  expenses      Expense[]
+  otherRevenues OtherRevenue[]
 }
 
 model Product {
@@ -180,7 +180,7 @@ model Expense {
   createdAt   DateTime @default(now())
 }
 
-model Revenue {
+model OtherRevenue {
   id          String   @id @default(uuid())
   businessId  String
   business    Business @relation(fields: [businessId], references: [id])
@@ -220,8 +220,8 @@ model Document {
 }
 ```
 
-`[Fase 2]` `Supplier`, `CashFlow` (pode ser uma _view_/consulta derivada de Revenue+Expense em vez de tabela), `Report`.
-Fluxo de caixa e "contas a pagar/receber" **não precisam de tabelas novas** no MVP — derivam de `Revenue`, `Expense` e `Sale`.
+`[Fase 2]` `Supplier`, `CashFlow` (pode ser uma _view_/consulta derivada de OtherRevenue+Expense em vez de tabela), `Report`.
+Fluxo de caixa e "contas a pagar/receber" **não precisam de tabelas novas** no MVP — derivam de `OtherRevenue`, `Expense` e `Sale`.
 
 ---
 

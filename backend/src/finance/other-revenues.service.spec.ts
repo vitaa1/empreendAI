@@ -1,15 +1,15 @@
 import { Test } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { RevenuesService } from './revenues.service';
+import { OtherRevenuesService } from './other-revenues.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const BUSINESS_ID = 'biz-1';
 
-describe('RevenuesService', () => {
-  let service: RevenuesService;
+describe('OtherRevenuesService', () => {
+  let service: OtherRevenuesService;
   let prisma: {
-    revenue: {
+    otherRevenue: {
       create: jest.Mock;
       findMany: jest.Mock;
       count: jest.Mock;
@@ -21,7 +21,7 @@ describe('RevenuesService', () => {
 
   beforeEach(async () => {
     prisma = {
-      revenue: {
+      otherRevenue: {
         create: jest.fn(),
         findMany: jest.fn(),
         count: jest.fn(),
@@ -33,17 +33,17 @@ describe('RevenuesService', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
-        RevenuesService,
+        OtherRevenuesService,
         { provide: PrismaService, useValue: prisma },
       ],
     }).compile();
 
-    service = moduleRef.get(RevenuesService);
+    service = moduleRef.get(OtherRevenuesService);
   });
 
   describe('create', () => {
     it('cria uma receita associada ao business informado', async () => {
-      prisma.revenue.create.mockResolvedValue({
+      prisma.otherRevenue.create.mockResolvedValue({
         id: 'rev-1',
         businessId: BUSINESS_ID,
         description: 'Consultoria extra',
@@ -57,7 +57,7 @@ describe('RevenuesService', () => {
       });
 
       expect(result.amount).toBe(300);
-      const createArgs = prisma.revenue.create.mock.calls[0][0] as {
+      const createArgs = prisma.otherRevenue.create.mock.calls[0][0] as {
         data: { businessId: string };
       };
       expect(createArgs.data.businessId).toBe(BUSINESS_ID);
@@ -66,7 +66,7 @@ describe('RevenuesService', () => {
 
   describe('findAll', () => {
     it('pagina os resultados', async () => {
-      prisma.revenue.findMany.mockResolvedValue([
+      prisma.otherRevenue.findMany.mockResolvedValue([
         {
           id: 'rev-1',
           description: 'Consultoria extra',
@@ -74,7 +74,7 @@ describe('RevenuesService', () => {
           createdAt: new Date('2026-07-01T00:00:00.000Z'),
         },
       ]);
-      prisma.revenue.count.mockResolvedValue(1);
+      prisma.otherRevenue.count.mockResolvedValue(1);
 
       const result = await service.findAll(BUSINESS_ID, {
         page: 1,
@@ -88,7 +88,7 @@ describe('RevenuesService', () => {
 
   describe('findOne', () => {
     it('lança NotFoundException quando a receita não existe ou não é do tenant', async () => {
-      prisma.revenue.findFirst.mockResolvedValue(null);
+      prisma.otherRevenue.findFirst.mockResolvedValue(null);
 
       await expect(service.findOne(BUSINESS_ID, 'rev-x')).rejects.toThrow(
         NotFoundException,
@@ -96,7 +96,7 @@ describe('RevenuesService', () => {
     });
 
     it('retorna a receita convertendo Decimal para number', async () => {
-      prisma.revenue.findFirst.mockResolvedValue({
+      prisma.otherRevenue.findFirst.mockResolvedValue({
         id: 'rev-1',
         description: 'Consultoria extra',
         amount: new Prisma.Decimal('300'),
@@ -112,17 +112,17 @@ describe('RevenuesService', () => {
 
   describe('update', () => {
     it('lança NotFoundException ao atualizar receita de outro tenant', async () => {
-      prisma.revenue.findFirst.mockResolvedValue(null);
+      prisma.otherRevenue.findFirst.mockResolvedValue(null);
 
       await expect(
         service.update(BUSINESS_ID, 'rev-1', { amount: 400 }),
       ).rejects.toThrow(NotFoundException);
-      expect(prisma.revenue.update).not.toHaveBeenCalled();
+      expect(prisma.otherRevenue.update).not.toHaveBeenCalled();
     });
 
     it('atualiza os campos informados', async () => {
-      prisma.revenue.findFirst.mockResolvedValue({ id: 'rev-1' });
-      prisma.revenue.update.mockResolvedValue({
+      prisma.otherRevenue.findFirst.mockResolvedValue({ id: 'rev-1' });
+      prisma.otherRevenue.update.mockResolvedValue({
         id: 'rev-1',
         description: 'Consultoria extra',
         amount: new Prisma.Decimal('400'),
@@ -139,21 +139,21 @@ describe('RevenuesService', () => {
 
   describe('remove', () => {
     it('lança NotFoundException ao remover receita de outro tenant', async () => {
-      prisma.revenue.findFirst.mockResolvedValue(null);
+      prisma.otherRevenue.findFirst.mockResolvedValue(null);
 
       await expect(service.remove(BUSINESS_ID, 'rev-1')).rejects.toThrow(
         NotFoundException,
       );
-      expect(prisma.revenue.delete).not.toHaveBeenCalled();
+      expect(prisma.otherRevenue.delete).not.toHaveBeenCalled();
     });
 
     it('remove a receita quando pertence ao tenant', async () => {
-      prisma.revenue.findFirst.mockResolvedValue({ id: 'rev-1' });
-      prisma.revenue.delete.mockResolvedValue({ id: 'rev-1' });
+      prisma.otherRevenue.findFirst.mockResolvedValue({ id: 'rev-1' });
+      prisma.otherRevenue.delete.mockResolvedValue({ id: 'rev-1' });
 
       await service.remove(BUSINESS_ID, 'rev-1');
 
-      expect(prisma.revenue.delete).toHaveBeenCalledWith({
+      expect(prisma.otherRevenue.delete).toHaveBeenCalledWith({
         where: { id: 'rev-1' },
       });
     });

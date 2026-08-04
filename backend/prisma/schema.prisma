@@ -34,7 +34,7 @@ model Business {
   customers     Customer[]
   sales         Sale[]
   expenses      Expense[]
-  revenues      Revenue[]
+  otherRevenues OtherRevenue[]
   conversations Conversation[]
 }
 
@@ -105,7 +105,11 @@ model Expense {
   @@index([businessId, createdAt])
 }
 
-model Revenue {
+// Receita que NÃO veio de venda de produto (serviço, consultoria, comissão).
+// O nome carrega o "Other" de propósito: o conceito guarda-chuva — todo o
+// dinheiro que entrou — é o Faturamento, calculado como Venda + OtherRevenue.
+// Ver CONTEXT.md, termos "Outra Receita" e "Faturamento".
+model OtherRevenue {
   id          String   @id @default(uuid())
   businessId  String
   business    Business @relation(fields: [businessId], references: [id])

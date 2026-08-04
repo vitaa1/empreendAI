@@ -7,7 +7,7 @@ import {
   MinLength,
 } from 'class-validator';
 
-export class UpdateRevenueDto {
+export class UpdateOtherRevenueDto {
   @IsOptional()
   @IsString()
   @MinLength(1)

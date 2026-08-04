@@ -9,14 +9,14 @@ describe('IndicatorsService', () => {
   let service: IndicatorsService;
   let prisma: {
     sale: { aggregate: jest.Mock };
-    revenue: { aggregate: jest.Mock };
+    otherRevenue: { aggregate: jest.Mock };
     expense: { aggregate: jest.Mock };
   };
 
   beforeEach(async () => {
     prisma = {
       sale: { aggregate: jest.fn() },
-      revenue: { aggregate: jest.fn() },
+      otherRevenue: { aggregate: jest.fn() },
       expense: { aggregate: jest.fn() },
     };
 
@@ -34,7 +34,7 @@ describe('IndicatorsService', () => {
     prisma.sale.aggregate.mockResolvedValue({
       _sum: { total: new Prisma.Decimal('700') },
     });
-    prisma.revenue.aggregate.mockResolvedValue({
+    prisma.otherRevenue.aggregate.mockResolvedValue({
       _sum: { amount: new Prisma.Decimal('300') },
     });
     prisma.expense.aggregate.mockResolvedValue({
@@ -54,7 +54,7 @@ describe('IndicatorsService', () => {
 
   it('retorna margem 0 quando não há faturamento, evitando NaN', async () => {
     prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
-    prisma.revenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    prisma.otherRevenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
     prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
 
     const result = await service.getIndicators(BUSINESS_ID, '2026-07');
@@ -65,7 +65,7 @@ describe('IndicatorsService', () => {
 
   it('filtra o período do mês em UTC, do dia 1 ao início do mês seguinte', async () => {
     prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
-    prisma.revenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    prisma.otherRevenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
     prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
 
     await service.getIndicators(BUSINESS_ID, '2026-02');
@@ -87,7 +87,7 @@ describe('IndicatorsService', () => {
       prisma.sale.aggregate.mockResolvedValue({
         _sum: { total: new Prisma.Decimal('700') },
       });
-      prisma.revenue.aggregate.mockResolvedValue({
+      prisma.otherRevenue.aggregate.mockResolvedValue({
         _sum: { amount: new Prisma.Decimal('300') },
       });
       prisma.expense.aggregate.mockResolvedValue({
@@ -105,7 +105,9 @@ describe('IndicatorsService', () => {
 
     it('devolve zero em cada parcela quando não há lançamento no mês, evitando NaN', async () => {
       prisma.sale.aggregate.mockResolvedValue({ _sum: { total: null } });
-      prisma.revenue.aggregate.mockResolvedValue({ _sum: { amount: null } });
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: null },
+      });
       prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
 
       const result = await service.getRevenueBreakdown(BUSINESS_ID, '2026-07');
@@ -119,12 +121,12 @@ describe('IndicatorsService', () => {
   });
 
   describe('calculateGoalProgress', () => {
-    const mockGrossRevenue = (total: string, revenue: string) => {
+    const mockGrossRevenue = (total: string, otherRevenue: string) => {
       prisma.sale.aggregate.mockResolvedValue({
         _sum: { total: new Prisma.Decimal(total) },
       });
-      prisma.revenue.aggregate.mockResolvedValue({
-        _sum: { amount: new Prisma.Decimal(revenue) },
+      prisma.otherRevenue.aggregate.mockResolvedValue({
+        _sum: { amount: new Prisma.Decimal(otherRevenue) },
       });
       prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
     };
