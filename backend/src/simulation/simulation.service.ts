@@ -1,11 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { IndicatorsService } from '../finance/indicators.service';
-
-// Mesmo regex de month.schema.ts (camada de agente) e de IndicatorsQueryDto
-// (camada REST) — o projeto já duplica essa validação por camada em vez de
-// compartilhar um util; este Service não tem controller nem DTO, então essa
-// é a única fronteira de entrada dele e precisa validar por conta própria.
-const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+import { MONTH_PATTERN } from '../common/month.pattern';
 
 // Além de -100% (preço ou despesa não pode negativar), o teto de 500%
 // existe para recusar um fat-finger antes de ele virar uma projeção
@@ -95,7 +90,10 @@ export class SimulationService {
   }
 
   private validate(input: SimulateScenarioInput): void {
-    if (!MONTH_REGEX.test(input.month)) {
+    // Este Service não tem controller nem DTO: esta é a única fronteira de
+    // entrada dele, então valida por conta própria — com a mesma regex de
+    // common/month.pattern.ts que o REST e as tools usam.
+    if (!MONTH_PATTERN.test(input.month)) {
       throw new BadRequestException('Mês deve estar no formato YYYY-MM');
     }
     if (
