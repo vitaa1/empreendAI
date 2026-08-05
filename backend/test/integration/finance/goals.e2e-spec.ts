@@ -216,6 +216,24 @@ describe('Goals (e2e)', () => {
       expect(goal).toBeNull();
     });
 
+    // A coluna é Decimal(10,2). Sem teto na validação, o valor chegava ao
+    // Prisma e estourava como erro de banco: 500 para o que é entrada
+    // inválida do cliente.
+    it('recusa meta acima do que a coluna comporta, com 400 e não 500', async () => {
+      await request(app.getHttpServer())
+        .put('/api/v1/finance/goals/2026-11')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ targetRevenue: 1e12 })
+        .expect(400);
+
+      const goal = await prisma.goal.findUnique({
+        where: {
+          businessId_month: { businessId: businessIdA, month: '2026-11' },
+        },
+      });
+      expect(goal).toBeNull();
+    });
+
     it('grava a meta do mês e devolve o que ficou persistido', async () => {
       const response = await request(app.getHttpServer())
         .put(url)

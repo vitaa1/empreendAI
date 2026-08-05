@@ -1,15 +1,19 @@
 import { tool, ToolRunnableConfig } from '@langchain/core/tools';
 import { z } from 'zod';
-import { GoalsService } from '../../finance/goals.service';
+import { GoalsService, MAX_TARGET_REVENUE } from '../../finance/goals.service';
 import { AgentConfigurable, getBusinessId } from '../graph/configurable';
 import { runToolSafely } from './tool-error-handler';
 import { monthSchema } from './month.schema';
 
 const schema = z.object({
   mes: monthSchema,
+  // O teto vem do Service (limite da coluna Decimal(10,2)) em vez de repetido
+  // aqui: o schema é superfície de prompt, e divergir dele faria o modelo
+  // propor uma meta que a gravação recusa.
   metaFaturamento: z
     .number()
     .min(0.01)
+    .max(MAX_TARGET_REVENUE)
     .describe('Meta de faturamento do mês, em reais'),
 });
 
