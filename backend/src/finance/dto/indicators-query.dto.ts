@@ -1,8 +1,7 @@
 import { Matches } from 'class-validator';
+import { MONTH_FORMAT_MESSAGE, MONTH_PATTERN } from './month.pattern';
 
 export class IndicatorsQueryDto {
-  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, {
-    message: 'month deve estar no formato YYYY-MM',
-  })
+  @Matches(MONTH_PATTERN, { message: MONTH_FORMAT_MESSAGE })
   month: string;
 }
