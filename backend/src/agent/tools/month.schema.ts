@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { MONTH_PATTERN } from '../../common/month.pattern';
 
-// Regex em vez de checar só o formato: garante mês real (01-12), evitando que
-// "07-2026" (invertido) ou "2026-13" passem despercebidos e gerem um período
-// UTC incoerente em getMonthRangeUTC (ver indicators.service.ts).
+// A regex vem de common/month.pattern.ts, compartilhada com os DTOs REST e o
+// SimulationService: a tool e o controller precisam concordar sobre o que é um
+// mês válido, senão o agente aceita um mês que a API recusa (ou o contrário).
 export const monthSchema = z
   .string()
-  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mês deve estar no formato YYYY-MM')
+  .regex(MONTH_PATTERN, 'Mês deve estar no formato YYYY-MM')
   .describe('Mês no formato YYYY-MM');

@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { GoalsService } from './goals.service';
+import { GoalsService, MAX_TARGET_REVENUE } from './goals.service';
 import { IndicatorsService } from './indicators.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -63,6 +63,36 @@ describe('GoalsService', () => {
         BadRequestException,
       );
       expect(prisma.goal.upsert).not.toHaveBeenCalled();
+    });
+
+    // A coluna é Decimal(10,2): sem teto aqui, um valor acima da faixa chega
+    // ao Prisma e estoura como erro de banco — 500 para o que é, na verdade,
+    // entrada inválida. O limite mora no Service porque a tool `definirMeta`
+    // também chama por aqui, sem passar pelo DTO do controller.
+    it('recusa meta acima do que a coluna comporta', async () => {
+      await expect(
+        service.set(BUSINESS_ID, '2026-08', MAX_TARGET_REVENUE + 0.01),
+      ).rejects.toThrow(BadRequestException);
+      await expect(service.set(BUSINESS_ID, '2026-08', 1e20)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.goal.upsert).not.toHaveBeenCalled();
+    });
+
+    it('aceita a meta exatamente no teto', async () => {
+      prisma.goal.upsert.mockResolvedValue({
+        id: 'goal-1',
+        businessId: BUSINESS_ID,
+        month: '2026-08',
+        targetRevenue: new Prisma.Decimal(MAX_TARGET_REVENUE),
+      });
+
+      await expect(
+        service.set(BUSINESS_ID, '2026-08', MAX_TARGET_REVENUE),
+      ).resolves.toEqual({
+        month: '2026-08',
+        targetRevenue: MAX_TARGET_REVENUE,
+      });
     });
   });
 

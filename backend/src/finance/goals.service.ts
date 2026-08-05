@@ -10,6 +10,11 @@ export interface GoalDto {
 export type GoalProgressResultDto =
   ({ defined: true } & GoalProgressDto) | { defined: false; month: string };
 
+// Teto da coluna `Goal.targetRevenue`, declarada como Decimal(10, 2). Sem
+// checar aqui, um valor acima da faixa só falharia no Prisma — erro de banco
+// devolvido como 500, quando é entrada inválida do cliente (400).
+export const MAX_TARGET_REVENUE = 99_999_999.99;
+
 // Dono do conceito de Meta. O cálculo de progresso continua no
 // IndicatorsService, que é puro — recebe o alvo e não sabe de persistência.
 // Este service é quem busca a Meta e delega, para que IndicatorsService não
@@ -28,6 +33,13 @@ export class GoalsService {
   ): Promise<GoalDto> {
     if (targetRevenue <= 0) {
       throw new BadRequestException('Meta de faturamento deve ser positiva');
+    }
+    // Validado no Service, e não só no DTO do controller: a tool `definirMeta`
+    // chama por aqui sem passar por ele.
+    if (targetRevenue > MAX_TARGET_REVENUE) {
+      throw new BadRequestException(
+        `Meta de faturamento deve ser no máximo ${MAX_TARGET_REVENUE}`,
+      );
     }
 
     // Upsert em vez de ler-e-decidir: a chave composta (businessId, month)
